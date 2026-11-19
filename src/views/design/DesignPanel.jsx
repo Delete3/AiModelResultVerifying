@@ -240,7 +240,8 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
   const dropJob = () => {
     peekBuild.drop();
     abutBuild.drop();
-    CaseScene.clearCrown();
+    CaseScene.clearCrown({ silent: true });
+    CaseScene.showResultLayers();
     setResult(null);
   };
 
@@ -390,8 +391,9 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
         setMarginSource('custom');
         setMarginNotice({ type: 'info', text: 'AI 預測的 margin 已載入，可拖曳修改後再生成牙冠。' });
       } else if (forProduct === 'stump') {
-        // The crown first: setCrown clears whatever stump is on screen.
-        if (job.cutbackCrown) await CaseScene.setCrown(job.cutbackCrown, job.cutbackCrownName, { translucent: true });
+        // The crown first: setCrown clears whatever stump is on screen. Drawn see-through over
+        // the stump, so the two shapes can be checked against each other (ResultView toggles it).
+        if (job.stumpCrown) await CaseScene.setCrown(job.stumpCrown, job.stumpCrownName, { translucent: true });
         if (job.stumpMesh) await CaseScene.setStump(job.stumpMesh, job.stumpMeshName, { solid: true });
       } else {
         await CaseScene.setCrown(job.blob, job.fileName);

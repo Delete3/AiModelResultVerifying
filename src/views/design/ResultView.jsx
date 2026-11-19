@@ -1,9 +1,10 @@
 /* eslint-disable react/prop-types -- props are documented at each component; no prop-types dependency here */
-import { Alert, Button, Collapse, Spin, Tag, Tooltip } from 'antd';
+import { Alert, Button, Checkbox, Collapse, Spin, Tag, Tooltip } from 'antd';
 
+import CaseScene from '../../utils/function/CaseScene';
 import { contralateralOutcome, CROWN_MODELS, occlusalDetailOutcome } from '../../utils/function/EzaiPipelineApi';
 import { formatTimings } from '../../utils/function/formatTimings';
-import { downloadBlob } from '../../utils/tool/useStores';
+import { downloadBlob, useCaseScene } from '../../utils/tool/useStores';
 
 const JAW_LABEL = { upper: '上顎', lower: '下顎' };
 
@@ -54,6 +55,25 @@ const cutbackTags = record => <>
   {record.base && <Tag>牙冠先長在資料庫支台齒上（{Number(record.base.height_mm).toFixed(1)} mm · {record.base.cap}）</Tag>}
   {record.open_margin_edges > 0 && <Tag color='red'>margin 有 {record.open_margin_edges} 條邊沒縫合</Tag>}
 </>;
+
+const mm = value => (value == null ? '?' : Number(value).toFixed(2));
+/**
+ * mode=stump with a crown (2026-11-18): how far the crown's outer shell stands off the stump
+ * (manifest stump.fit.thickness; the service leaves out the 1 mm next to the ring). The p5 is the
+ * number to read: a cutback stump should sit about its cutback inside the crown everywhere.
+ */
+const thicknessTag = fit => {
+  const t = fit?.thickness;
+  if (!t?.occlusal_mm) return null;
+  const inside = t.inside_points > 0;
+  return <Tooltip title={`最薄：咬合面 ${mm(t.occlusal_mm.min)} · 軸面 ${mm(t.axial_mm?.min)} mm；`
+    + `中位數：咬合面 ${mm(t.occlusal_mm.median)} · 軸面 ${mm(t.axial_mm?.median)} mm；離 margin ${t.rim_excluded_mm ?? 1} mm 以內不算`}>
+    <Tag color={inside || t.all_mm?.min < 0.3 ? 'red' : 'default'}>
+      牙冠到支台齒（p5）：咬合面 {mm(t.occlusal_mm.p5)} · 軸面 {mm(t.axial_mm?.p5)} mm
+      {inside ? ` · ${t.inside_points} 點穿進支台齒` : ''}
+    </Tag>
+  </Tooltip>;
+};
 
 /**
  * Which crown model built the crown, when the job asked for one -- the default needs no tag.
@@ -125,6 +145,7 @@ const timingBlock = result => {
  * onEditRing (load the ring the job used into the editor).
  */
 const ResultView = ({ running, progress, error, result, onEditRing }) => {
+  const scene = useCaseScene();
   if (!running && !error && !result) return null;
 
   const standin = result?.manifest?.backends?.crown?.antagonist;
@@ -159,7 +180,9 @@ const ResultView = ({ running, progress, error, result, onEditRing }) => {
         message={`${result.mode === 'margin_only' ? 'Margin 已預測' : result.mode === 'stump' ? '支台齒已生成' : '牙冠已生成'} · ${result.site.label}`}
         description={<div className='result-meta'>
           <div>
-            <Tag>{result.mode === 'stump' && cutback ? '自訂 margin → 資料庫支台齒 → 牙冠 → cutback' : MODE_LABEL[result.mode] ?? result.mode}</Tag>
+            <Tag>{result.mode === 'stump' && cutback ? '自訂 margin → 資料庫支台齒 → 牙冠 → cutback'
+              : result.mode === 'stump' && result.stumpCrown ? '自訂 margin → 資料庫支台齒 → 牙冠外壁'
+                : MODE_LABEL[result.mode] ?? result.mode}</Tag>
             {result.dispatcher && <Tooltip title={`分派器 job ${result.dispatcher.id} · route=${result.dispatcher.route}`}>
               <Tag color='blue'>
                 在 {result.dispatcher.whereLabel} 生成{result.dispatcher.attempts > 1 ? `（第 ${result.dispatcher.attempts} 次）` : ''}
@@ -172,6 +195,7 @@ const ResultView = ({ running, progress, error, result, onEditRing }) => {
             {result.crownParams?.occlusal_clearance != null && <Tag>咬合間隙 {result.crownParams.occlusal_clearance} mm</Tag>}
             {library && libraryStumpTags(library)}
             {cutback && cutbackTags(cutback)}
+            {result.stumpCrown && thicknessTag(result.stump?.fit)}
             {relief > 0 && <Tag color='gold'>對咬被移開 {relief.toFixed(2)} mm</Tag>}
             {stump && !library && !cutback && <Tag color='green'>虛擬支台齒 {Number(stump.height_mm).toFixed(1)} mm{stump.height_source === 'caller' ? '（手動）' : ''}</Tag>}
             {stump && stump.site_room_mm != null && <Tag color={stump.site_room_mm < 3 ? 'red' : 'default'}>
@@ -197,6 +221,26 @@ const ResultView = ({ running, progress, error, result, onEditRing }) => {
         </div>}
       />
 
+      {/* The crown's outer shell over the stump (mode=stump since 2026-11-18): on and off, and
+          see-through to compare it with the stump inside, or solid to look at the crown itself. */}
+      {result.stumpCrown && scene.hasCrown && <div className='button-row'>
+        <Checkbox checked={scene.visible.crown} onChange={e => CaseScene.setVisible('crown', e.target.checked)}>
+          顯示牙冠外壁
+        </Checkbox>
+        <Checkbox
+          checked={scene.crownTranslucent}
+          disabled={!scene.visible.crown}
+          onChange={e => CaseScene.setCrownTranslucent(e.target.checked)}
+        >牙冠半透明</Checkbox>
+        {scene.hasStump && <Checkbox checked={scene.visible.stump} onChange={e => CaseScene.setVisible('stump', e.target.checked)}>
+          顯示支台齒
+        </Checkbox>}
+        {/* Step 6's abutment hides the stump when it is built (its upper part IS the stump). */}
+        {scene.hasAbutment && <Checkbox checked={scene.visible.abutment} onChange={e => CaseScene.setVisible('abutment', e.target.checked)}>
+          顯示客製化支台齒
+        </Checkbox>}
+      </div>}
+
       {result.warnings.length > 0 && <ul className='warning-list'>
         {result.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
       </ul>}
@@ -210,7 +254,7 @@ const ResultView = ({ running, progress, error, result, onEditRing }) => {
         </Button>}
         {result.stumpMesh && <Button type='primary' onClick={() => downloadBlob(result.stumpMesh, result.stumpMeshName)}>下載支台齒 PLY</Button>}
         {result.stumpScan && <Button onClick={() => downloadBlob(result.stumpScan, result.stumpScanName)}>下載補好的口掃 PLY</Button>}
-        {result.cutbackCrown && <Button onClick={() => downloadBlob(result.cutbackCrown, result.cutbackCrownName)}>下載 cutback 用的牙冠 PLY</Button>}
+        {result.stumpCrown && <Button onClick={() => downloadBlob(result.stumpCrown, result.stumpCrownName)}>下載牙冠外壁 PLY</Button>}
         {result.archive && <Button onClick={() => downloadBlob(result.archive, result.archiveName)}>下載完整結果 ZIP</Button>}
         {result.mode === 'full' && result.marginOriginal?.length > 2 && <Button onClick={() => onEditRing(result)}>
           用這條 AI margin 修改

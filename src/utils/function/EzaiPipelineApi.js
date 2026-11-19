@@ -433,13 +433,17 @@ const readJobArchive = async (archiveData, {
   // Only a no_abutment job carries it; the manifest's contents list says whether it is there.
   const virtualPrep = manifest.contents?.['virtual_prep.ply']
     ? await extractFromZip(archiveData, 'virtual_prep.ply') : null;
-  // Only a mode=stump job: the library stump alone, and the scan with it stitched in.
+  // Only a mode=stump job: the stump alone, and the scan with it stitched in (outputs=
+  // scan_with_stump only, since 2026-11-18).
   const stumpMesh = manifest.contents?.['stump.ply'] ? await extractFromZip(archiveData, 'stump.ply') : null;
   const stumpScan = manifest.contents?.['scan_with_stump.ply']
     ? await extractFromZip(archiveData, 'scan_with_stump.ply') : null;
-  // mode=stump with the cutback: the crown the stump was cut back from.
-  const cutbackCrown = manifest.contents?.['cutback_crown.ply']
-    ? await extractFromZip(archiveData, 'cutback_crown.ply') : null;
+  // mode=stump: the crown's outer shell over the stump. crown.ply since 2026-11-18 (the unified
+  // mode=stump returns stump,crown unless told otherwise, the library stump too); before that only
+  // the cutback had one, as cutback_crown.ply.
+  const stumpCrownFile = mode === PIPELINE_MODES.stump
+    ? ['crown.ply', 'cutback_crown.ply'].find(name => manifest.contents?.[name]) : null;
+  const stumpCrown = stumpCrownFile ? await extractFromZip(archiveData, stumpCrownFile) : null;
   // The rotation the service put the scans through (p_canonical = R p_original): what the
   // PEEK lower part needs to know which way is occlusal, mesial and buccal.
   const alignment = manifest.contents?.['alignment.json']
@@ -464,8 +468,8 @@ const readJobArchive = async (archiveData, {
     stumpMeshName: `stump_FDI${fdi}.ply`,
     stumpScan: stumpScan ? new Blob([stumpScan], { type: 'model/ply' }) : null,
     stumpScanName: `scan_with_stump_FDI${fdi}.ply`,
-    cutbackCrown: cutbackCrown ? new Blob([cutbackCrown], { type: 'model/ply' }) : null,
-    cutbackCrownName: `cutback_crown_FDI${fdi}.ply`,
+    stumpCrown: stumpCrown ? new Blob([stumpCrown], { type: 'model/ply' }) : null,
+    stumpCrownName: `crown_over_stump_FDI${fdi}.ply`,
     stump: manifest.stump ?? null,
     rotation: alignment?.rotation_matrix ?? null,
     jobId,
@@ -597,10 +601,12 @@ const runViaDispatcher = async ({ site, form, query, sent, fdi, onStage, timeout
  * the abutment-library stump instead of the generic virtual one; `noAbutment.clearanceMm` and
  * `noAbutment.insertionAxis` ([x, y, z] in the scans' frame) apply to that stump only.
  *
- * mode 'stump' (a target flagged `libraryStump`) builds no crown: the library stump is grown
- * on `marginPts` and stitched into the scan, with `stump` ({ heightMm, shoulderMm,
- * clearanceMm, insertionAxis }, each null for the service's own choice). The result carries
- * `stumpMesh` (stump.ply) and `stumpScan` (scan_with_stump.ply).
+ * mode 'stump' (a target flagged `libraryStump`): the library stump is grown on `marginPts`,
+ * with `stump` ({ heightMm, shoulderMm, clearanceMm, insertionAxis }, each null for the
+ * service's own choice), and since 2026-11-18 a crown's outer shell is built over it (the
+ * service's default outputs=stump,crown). The result carries `stumpMesh` (stump.ply) and
+ * `stumpCrown` (crown.ply); `stumpScan` (scan_with_stump.ply) only from a pipeline older than
+ * 2026-11-18, which returned it always and no crown with the library stump.
  *
  * `stump.shape: 'cutback'` (and `noAbutment.stumpShape: 'cutback'`): the service builds a crown
  * over the library stump and returns that crown cut back as the stump -- ezai-pipeline
@@ -614,8 +620,7 @@ const runViaDispatcher = async ({ site, form, query, sent, fdi, onStage, timeout
  * numbers, the crown's own occlusal form scaled in plan into the stump's top (the manifest's
  * stump.occlusal_scale). The service answers 422 for an option of another style. The 產生支台齒
  * tab offers 'scaled' and 'ring' only since 2026-11-13.
- * mode 'stump' then also carries `cutbackCrown` (cutback_crown.ply, the crown it was cut back
- * from).
+ * `stumpCrown` is then the crown the stump was cut back from.
  *
  * `contralateral` (anterior teeth, a target flagged `contralateral`): the crown is refitted to
  * the mirrored same tooth on the other side; the service may decline, and says why

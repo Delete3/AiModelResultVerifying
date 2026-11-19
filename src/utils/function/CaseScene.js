@@ -22,6 +22,8 @@ const LIBRARY_STUMP_COLOR = 0xf2c46d;
 const PEEK_COLOR = 0xe6d3a8;
 const TIBASE_COLOR = 0x8d99a6;
 const TRANSLUCENT_OPACITY = 0.35;
+// A crown's outer shell over a stump: faint enough to see the stump's shape through it.
+const CROWN_TRANSLUCENT_OPACITY = 0.3;
 // The insertion direction arrow, as AIrDesign draws it: green, 10 mm.
 const INSERTION_COLOR = 0x2fb344;
 const INSERTION_LENGTH = 10;
@@ -84,6 +86,7 @@ class CaseScene {
       lowerName: this.files.lower?.name ?? null,
       visible: { ...this.visible },
       translucent: this.translucent,
+      crownTranslucent: Boolean(this.meshes.crown?.material.transparent),
     };
   }
 
@@ -184,8 +187,8 @@ class CaseScene {
 
   /**
    * @param {Blob} blob a PLY
-   * `translucent`: the crown a cutback stump was cut back from (「產生支台齒」), drawn see-through
-   * over the stump it stands for.
+   * `translucent`: the crown's outer shell over a stump (牙冠設計, 支台齒), drawn see-through over
+   * the stump inside it; setCrownTranslucent switches it either way afterwards.
    */
   async setCrown(blob, fileName = 'crown.ply', { translucent = false } = {}) {
     const geometry = await loadGeometry(new File([blob], fileName, { type: 'model/ply' }));
@@ -196,15 +199,42 @@ class CaseScene {
       roughness: 0.4,
       metalness: 0.05,
       side: THREE.DoubleSide,
-      ...(translucent ? { transparent: true, opacity: 0.3, depthWrite: false } : {}),
     }));
     mesh.name = 'crown';
-    mesh.renderOrder = translucent ? 3 : 2;
+    this.applyCrownLook(mesh, translucent);
     mesh.visible = this.visible.crown;
     Editor.scene.add(mesh);
     this.meshes.crown = mesh;
     this.emit();
     return mesh;
+  }
+
+  applyCrownLook(mesh, translucent) {
+    mesh.material.transparent = translucent;
+    mesh.material.opacity = translucent ? CROWN_TRANSLUCENT_OPACITY : 1;
+    mesh.material.depthWrite = !translucent;
+    mesh.material.needsUpdate = true;
+    // Drawn after the stump (1), so the stump shows through it.
+    mesh.renderOrder = translucent ? 3 : 2;
+  }
+
+  setCrownTranslucent(translucent) {
+    if (!this.meshes.crown) return;
+    this.applyCrownLook(this.meshes.crown, translucent);
+    this.emit();
+  }
+
+  /**
+   * After clearCrown, for the next job: its layers start shown. A layer hidden for the last job
+   * would otherwise stay hidden -- and with step 6's abutment hidden, rebuilding it (which hides
+   * the stump) would leave nothing inside the crown.
+   */
+  showResultLayers() {
+    for (const key of ['crown', 'stump', 'abutment', 'peek', 'tibase']) {
+      this.visible[key] = true;
+      if (this.meshes[key]) this.meshes[key].visible = true;
+    }
+    this.emit();
   }
 
   // The stump goes with the crown: it describes how that one crown was built, so a stump
