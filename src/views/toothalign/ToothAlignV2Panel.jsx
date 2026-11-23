@@ -4,7 +4,6 @@ import { Alert, Button, Checkbox, Progress, Radio, Select, Tag, Tooltip, Upload 
 
 import CaseScene from '../../utils/function/CaseScene';
 import ToothAlignScene from '../../utils/function/ToothAlignScene';
-import { getToothSsmInfo } from '../../utils/function/ToothSsmApi';
 import {
   STEP_NAME,
   V2_SCAN_FORMATS,
@@ -47,6 +46,13 @@ const ABO_ROWS = [
 ];
 const ISSUE_LEVEL = { error: { label: '錯誤', color: 'red' }, warning: { label: '警告', color: 'orange' }, info: { label: '提示', color: 'blue' } };
 const fmt = s => (s == null ? '—' : `${s.toFixed(1)} 秒`);
+// The tooth_ssm service's FDI colours (ssm_project deploy/deploy_api.py PALETTE / PALETTE_LEFT, as
+// the ToothRoot viewer draws them). Built in: only v1's /info served them, v1 runs on the RTX 5090
+// box alone, and v2 has no such route, so the teeth were grey whenever that box was down.
+const RIGHT = { 1: '#bee55b', 2: '#19ffef', 3: '#590099', 4: '#e57b5b', 5: '#34ff19', 6: '#004799', 7: '#e55bcc', 8: '#ffd819' };
+const LEFT = { 1: '#990038', 2: '#191dff', 3: '#5be589', 4: '#996800', 5: '#ff19f7', 6: '#5bb0e5', 7: '#289900', 8: '#ff2c19' };
+const FDI_PALETTE = Object.fromEntries([1, 2, 3, 4].flatMap(q => [1, 2, 3, 4, 5, 6, 7, 8]
+  .map(t => [String(q * 10 + t), (q === 1 || q === 4 ? RIGHT : LEFT)[t]])));
 
 /**
  * The AI排牙 tab with tooth_ssm's API v2 (2026-11-11): one job of any of 分牙 (a), 生成牙齒 (b) and
@@ -72,7 +78,7 @@ const ToothAlignV2Panel = () => {
   const [progress, setProgress] = useState(null);
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);   // the last finished job: { target, id, status, bundle, timing, steps }
-  const [palette, setPalette] = useState({});
+  const palette = FDI_PALETTE;
   // every job this panel made, to delete when it is done with them
   const made = useRef([]);
   const bundleRef = useRef(null);
@@ -84,10 +90,7 @@ const ToothAlignV2Panel = () => {
       getV2Health(key).then(h => setReach(r => ({ ...r, [key]: h.ok ? 'ok' : 'down' })))
         .catch(() => setReach(r => ({ ...r, [key]: 'down' })));
     }
-    getToothSsmInfo('rtx5090').then(info => {
-      setPalette(info.palette ?? {});
-      ToothAlignScene.setPalette(info.palette ?? {});
-    }).catch(() => {});
+    ToothAlignScene.setPalette(FDI_PALETTE);
     return () => forgetAll();
   }, []);
 
