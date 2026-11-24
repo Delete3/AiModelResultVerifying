@@ -108,7 +108,8 @@ function App({ appSwitcher }) {
                 {
                   // Trial (2026-11-24): the teeth-id model reads the case's two scans and fills
                   // the tooth chart; the person fixes it and confirms, and the answer is kept on
-                  // this box (teethid-api) to measure the model. Uses the design tab's scans.
+                  // this box (teethid-api) to measure the model. The case's scans (uploaded here
+                  // or in the design tab); its 困難案例 mode loads the model's hard cases into them.
                   key: 'teethid',
                   label: 'AI齒位',
                   children: <TeethIdPanel />,

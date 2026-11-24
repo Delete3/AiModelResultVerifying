@@ -2,40 +2,26 @@
 import './TeethIdPanel.scss';
 
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Checkbox, Input, Popover, Tag, Tooltip } from 'antd';
+import { Alert, Button, Checkbox, Input, Segmented, Tag, Tooltip, Upload } from 'antd';
 
 import CaseScene from '../../utils/function/CaseScene';
 import { describeTeethIdError, predictTeeth, sendTeethFeedback } from '../../utils/function/TeethIdApi';
+import { SCAN_ACCEPT } from '../../utils/loader/loadGeometry';
 import { useCaseScene } from '../../utils/tool/useStores';
+import TeethChart, { ChartLegend, changesOf, listOf } from './TeethChart';
 import TeethIdMarkers from './teethIdMarkers';
+import TeethIdReview from './TeethIdReview';
 
-const KIND_SHORT = { none: '', crown: '冠', implant: '植', pontic: '橋' };
-const KIND_NAME = { none: '不做', crown: '牙冠', implant: '植體', pontic: '橋體' };
-const KINDS = ['none', 'crown', 'implant', 'pontic'];
-// The chart as a dentist reads it: the patient's right on the left of the screen.
-const ROWS = [
-  { jaw: 'upper', fdis: [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28] },
-  { jaw: 'lower', fdis: [48, 47, 46, 45, 44, 43, 42, 41, 31, 32, 33, 34, 35, 36, 37, 38] },
-];
-// The AI marks a position when P(make) >= 0.7 (picked on the validation set). Between these two
-// it is close to that line either way, so the cell gets a dashed border: look here first.
-const UNSURE = [0.2, 0.9];
-
+const JAW_NAME = { upper: '上顎', lower: '下顎' };
 const fmt = s => (s == null ? '—' : `${s.toFixed(2)} 秒`);
-const listOf = chart => {
-  const entries = Object.entries(chart).sort(([a], [b]) => Number(a) - Number(b));
-  return entries.length ? entries.map(([fdi, kind]) => `${fdi} ${KIND_NAME[kind]}`).join('、') : '（沒有）';
-};
-const changesOf = (ai, final) => [...new Set([...Object.keys(ai), ...Object.keys(final)])]
-  .filter(fdi => ai[fdi] !== final[fdi]).sort((a, b) => Number(a) - Number(b));
 
 /**
- * The "AI齒位" tab: a trial of the teeth-id model (laptop docs/teeth-id.md). The AI reads the case's
- * two scans (loaded in the 牙冠設計 tab) and fills the tooth chart; the person clicks cells to fix
- * it and confirms. The confirmed chart, what was changed and the scans stay on this box
- * (teethid-api), to measure the model. Nothing here feeds the design tab or the pipeline yet.
+ * 判讀口掃: the AI reads the case's two scans (uploaded here or in the 牙冠設計 tab: they are the
+ * same case) and fills the tooth chart; the person clicks cells to fix it and confirms. The
+ * confirmed chart, what was changed and the scans stay on this box (teethid-api), to measure the
+ * model. Nothing here feeds the design tab or the pipeline yet.
  */
-const TeethIdPanel = () => {
+const ScanMode = () => {
   const scene = useCaseScene();
   const [result, setResult] = useState(null);
   const [final, setFinal] = useState({});
@@ -43,23 +29,16 @@ const TeethIdPanel = () => {
   const [busy, setBusy] = useState(false);
   const [stage, setStage] = useState('');
   const [error, setError] = useState(null);
+  const [scanError, setScanError] = useState(null);
   const [sent, setSent] = useState(null);
-  const [showMarkers, setShowMarkers] = useState(true);
-  // The cell whose 不做／牙冠／植體／橋體 menu is open.
-  const [picking, setPicking] = useState(null);
+  const [showMarkers, setShowMarkers] = useState(TeethIdMarkers.show);
   // The scans a suggestion was made for: a new scan makes it someone else's chart.
   const revisionRef = useRef(scene.revision);
-
-  useEffect(() => {
-    if (scene.revision === revisionRef.current) return;
-    revisionRef.current = scene.revision;
-    setResult(null);
-    setFinal({});
-    setSent(null);
-    TeethIdMarkers.clear();
-  }, [scene.revision]);
-
-  useEffect(() => () => TeethIdMarkers.clear(), []);
+  // The arches uploaded here since the last automatic read: once both are new, read them without
+  // another click (one new arch beside an old one is half a case: that waits for the button).
+  const uploadedHere = useRef(new Set());
+  // The latest read; an older one still on its way is ignored.
+  const runToken = useRef(0);
 
   const ready = scene.hasUpper && scene.hasLower;
   const teeth = Object.fromEntries((result?.teeth ?? []).map(t => [String(t.fdi), t]));
@@ -67,27 +46,62 @@ const TeethIdPanel = () => {
   const changed = result ? changesOf(ai, final) : [];
 
   const run = async () => {
+    const my = ++runToken.current;
     setBusy(true);
     setError(null);
     setSent(null);
-    const revision = scene.revision;
     try {
       const r = await predictTeeth({ upper: CaseScene.meshes.upper, lower: CaseScene.meshes.lower }, setStage);
-      if (revision !== revisionRef.current) return;
+      if (my !== runToken.current) return;
       setResult(r);
       setFinal({ ...r.pred });
       TeethIdMarkers.set(r.markers, r.pred);
     } catch (e) {
-      setError(describeTeethIdError(e));
+      if (my === runToken.current) setError(describeTeethIdError(e));
     } finally {
-      setBusy(false);
-      setStage('');
+      if (my === runToken.current) {
+        setBusy(false);
+        setStage('');
+      }
     }
   };
 
+  useEffect(() => {
+    if (scene.revision === revisionRef.current) return;
+    revisionRef.current = scene.revision;
+    runToken.current += 1;   // a read still on its way was for the old scans
+    setBusy(false);
+    setStage('');
+    setResult(null);
+    setFinal({});
+    setSent(null);
+    setNote('');
+    TeethIdMarkers.clear();
+    if (uploadedHere.current.size === 2 && scene.hasUpper && scene.hasLower) {
+      uploadedHere.current.clear();
+      run();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a replaced scan is the only trigger
+  }, [scene.revision]);
+
+  useEffect(() => () => {
+    runToken.current += 1;
+    TeethIdMarkers.clear();
+  }, []);
+
+  const upload = jaw => async file => {
+    setScanError(null);
+    try {
+      uploadedHere.current.add(jaw);
+      await CaseScene.setScan(jaw, file);
+    } catch (e) {
+      uploadedHere.current.delete(jaw);
+      setScanError(e.message);
+    }
+    return false;
+  };
+
   const choose = (fdi, kind) => {
-    setPicking(null);
-    if (!result) return;
     setSent(null);
     setFinal(previous => {
       const next = { ...previous };
@@ -109,46 +123,22 @@ const TeethIdPanel = () => {
     }
   };
 
-  const cell = fdi => {
-    const key = String(fdi);
-    const kind = final[key] ?? 'none';
-    const t = teeth[key];
-    const p = t?.p_designed;
-    const unsure = p != null && p >= UNSURE[0] && p < UNSURE[1];
-    const isChanged = result && (ai[key] ?? 'none') !== kind;
-    const content = t && <div className='teethid-pop'>
-      <div>AI：{KIND_NAME[ai[key] ?? 'none']}（要做的機率 {Math.round(p * 100)}%）</div>
-      <div className='teethid-pop-p'>
-        牙冠 {Math.round(t.p.crown * 100)}%・植體 {Math.round(t.p.implant * 100)}%・橋體 {Math.round(t.p.pontic * 100)}%
-      </div>
-      <div className='teethid-pop-buttons'>
-        {KINDS.map(k => <Button key={k} size='small' type={kind === k ? 'primary' : 'default'} onClick={() => choose(key, k)}>
-          {KIND_NAME[k]}
-        </Button>)}
-      </div>
+  const scanSlot = jaw => {
+    const has = jaw === 'upper' ? scene.hasUpper : scene.hasLower;
+    const name = jaw === 'upper' ? scene.upperName : scene.lowerName;
+    return <div className={`scan-slot ${has ? 'loaded' : ''}`}>
+      <div className='scan-slot-head'><span>{JAW_NAME[jaw]}</span></div>
+      <Upload accept={SCAN_ACCEPT} showUploadList={false} beforeUpload={upload(jaw)} disabled={busy}>
+        <Button block size='small' type={has ? 'default' : 'dashed'} disabled={busy} title={name ?? `${JAW_NAME[jaw]}口掃：.stl、.ply 或 .tri`}>
+          {name ?? '上傳 STL / PLY / TRI'}
+        </Button>
+      </Upload>
+      {has && <Button size='small' type='link' danger disabled={busy} onClick={() => CaseScene.removeScan(jaw)}>移除</Button>}
     </div>;
-    return <Popover
-      key={key}
-      title={`${fdi}`}
-      content={content}
-      trigger='click'
-      open={Boolean(t) && !busy && picking === key}
-      onOpenChange={open => setPicking(open ? key : null)}
-    >
-      <button
-        type='button'
-        className={`teethid-cell kind-${kind}${unsure ? ' unsure' : ''}${isChanged ? ' changed' : ''}`}
-        disabled={!result || busy}
-      >
-        <span className='teethid-fdi'>{fdi}</span>
-        <span className='teethid-kind'>{KIND_SHORT[kind] || '·'}</span>
-        <span className='teethid-p'>{p == null ? '' : Math.round(p * 100)}</span>
-      </button>
-    </Popover>;
   };
 
   const timing = result?.timing;
-  return <div className='direct-panel teethid-panel'>
+  return <>
     <p className='panel-note'>
       試用：AI 讀上下顎口掃，建議要做的齒位和產品（牙冠／植體／橋體）。請檢查、點格子修改，再按「確認並記錄」。
       確認的齒位圖、改了哪些、口掃都只存在台中 101，用來量 AI 準不準；目前不會自動帶入，也還不會帶到牙冠設計。
@@ -157,12 +147,17 @@ const TeethIdPanel = () => {
     <section className='panel-section'>
       <div className='section-title'><span className='step'>1</span>口掃</div>
       <div className='panel-note'>
-        用「牙冠設計」分頁載入的上下顎（兩顎都要）：
-        {' '}{scene.upperName ? <b title={scene.upperName}>上顎 ✓</b> : '上顎 ✗'}
-        {' '}{scene.lowerName ? <b title={scene.lowerName}>下顎 ✓</b> : '下顎 ✗'}
+        兩顎都要。這裡上傳的口掃和「牙冠設計」分頁是同一份。兩顎都在這裡換過就會自動判讀；只換一顎，或口掃是在牙冠設計分頁上傳的，請按按鈕。
       </div>
+      <div className='scan-slots'>
+        {scanSlot('upper')}
+        {scanSlot('lower')}
+      </div>
+      {scanError && <Alert className='section-alert' type='error' showIcon message={scanError} />}
       <div className='button-row'>
-        <Button type='primary' loading={busy && !result} disabled={!ready || busy} onClick={run}>AI 判讀齒位</Button>
+        <Button type='primary' loading={busy && !result} disabled={!ready || busy} onClick={run}>
+          {result ? '重新判讀' : 'AI 判讀齒位'}
+        </Button>
       </div>
       {stage && <div className='health-line'>{stage}</div>}
       {error && <Alert className='section-alert' type='error' showIcon message={<pre className='plain-pre'>{error}</pre>} />}
@@ -173,24 +168,14 @@ const TeethIdPanel = () => {
           <Tag color='blue'>服務端 {fmt(timing.total_s)}</Tag>
         </Tooltip>
         {['upper', 'lower'].map(jaw => result.full_arch?.[jaw] === false &&
-          <Tag key={jaw} color='orange'>{jaw === 'upper' ? '上顎' : '下顎'}是局部掃描</Tag>)}
+          <Tag key={jaw} color='orange'>{JAW_NAME[jaw]}是局部掃描</Tag>)}
       </div>}
     </section>
 
     <section className='panel-section'>
       <div className='section-title'><span className='step'>2</span>齒位圖</div>
-      <div className='teethid-chart'>
-        {ROWS.map(row => <div key={row.jaw} className={`teethid-row ${row.jaw}`}>{row.fdis.map(cell)}</div>)}
-        <div className='teethid-sides'><span>病人右側</span><span>病人左側</span></div>
-      </div>
-      <div className='teethid-legend'>
-        <span className='teethid-swatch kind-crown' />牙冠
-        <span className='teethid-swatch kind-implant' />植體
-        <span className='teethid-swatch kind-pontic' />橋體
-        <span className='teethid-swatch unsure' />AI 不確定
-        <span className='teethid-swatch changed' />你改過
-        <span>數字＝AI 認為要做的機率（%）</span>
-      </div>
+      <TeethChart final={final} onChoose={choose} ai={ai} teeth={result && teeth} base={result && ai} disabled={!result || busy} />
+      <ChartLegend />
       {result && <div className='teethid-summary'>
         <div><b>AI 建議：</b>{listOf(ai)}</div>
         <div><b>你的答案：</b>{listOf(final)}</div>
@@ -215,7 +200,7 @@ const TeethIdPanel = () => {
           <Button disabled={busy || !changed.length} onClick={() => { setFinal({ ...ai }); setSent(null); }}>還原成 AI 建議</Button>
         </div>
         {sent && <Alert className='section-alert' type='success' showIcon
-          message={`已記錄（改了 ${sent.n_changed} 個牙位）。換下一個病例：到牙冠設計分頁換口掃。`} />}
+          message={`已記錄（改了 ${sent.n_changed} 個牙位）。換下一個病例：直接在上面換口掃。`} />}
       </div>}
     </section>
 
@@ -228,6 +213,25 @@ const TeethIdPanel = () => {
         在口掃上標出 AI 建議的齒位（位置約略）
       </Checkbox>
     </section>
+  </>;
+};
+
+/**
+ * The "AI齒位" tab (laptop docs/teeth-id.md, docs/teeth-id-trial.md): 判讀口掃 is the trial on any
+ * case; 困難案例 walks through cases the model finds hard, from its own validation / test data, to
+ * tell label errors from model errors. Both draw on the case's scans (layer 0).
+ */
+const TeethIdPanel = () => {
+  const [mode, setMode] = useState('scan');
+  return <div className='direct-panel teethid-panel'>
+    <Segmented
+      block
+      className='teethid-mode'
+      value={mode}
+      onChange={setMode}
+      options={[{ label: '判讀口掃', value: 'scan' }, { label: '困難案例', value: 'review' }]}
+    />
+    {mode === 'scan' ? <ScanMode /> : <TeethIdReview />}
   </div>;
 };
 

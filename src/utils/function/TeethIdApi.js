@@ -7,7 +7,8 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 // FDI positions to make and as what (crown / implant / pontic); the person corrects the chart and
 // confirms, and the service keeps the confirmed answer and the scans on the box, to measure the
 // model and, later, to calibrate when a suggestion may be taken without a look. It never does that
-// today. Model, numbers and the service itself: the laptop's docs/teeth-id.md (2026-11-24).
+// today. A person may also record 嵌體 (inlay), which the model cannot suggest yet. Model, numbers
+// and the service itself: the laptop's docs/teeth-id.md, docs/teeth-id-trial.md (2026-11-24).
 const TEETHID_BASE = '/api/teethid';
 
 const describeTeethIdError = error => {
@@ -84,4 +85,40 @@ const predictTeeth = async (meshes, onStage) => {
 const sendTeethFeedback = async (id, final, note) =>
   (await axios.post(`${TEETHID_BASE}/feedback`, { id, final, note }, { timeout: 30000 })).data;
 
-export { describeTeethIdError, getTeethIdHealth, predictTeeth, sendTeethFeedback };
+// --- 困難案例: cases the model finds hard, picked from its validation / test sets (and a few
+// training ones) by mine_hard.py on this box. Scans and the technician's designs come from the box;
+// the browser only ever sees a case's number, never its folder.
+
+/** The list: category, source, label, why it was picked, and the latest verdict. */
+const getReviewCases = async () => (await axios.get(`${TEETHID_BASE}/review/cases`, { timeout: 30000 })).data;
+
+/** A gzipped PLY from the service, unpacked, as a File the scan loader reads. */
+const fetchPlyGz = async (path, name) => {
+  const { data } = await axios.get(`${TEETHID_BASE}${path}`, { responseType: 'blob', timeout: 120000 });
+  const stream = data.stream().pipeThrough(new DecompressionStream('gzip'));
+  return new File([await new Response(stream).blob()], name);
+};
+
+/**
+ * Everything one review case needs: the AI's answer now (same code as 判讀口掃), the design's FDI
+ * points, both scans and the designs as Files.
+ */
+const loadReviewCase = async i => {
+  const t0 = performance.now();
+  const [info, upper, lower, design] = await Promise.all([
+    axios.get(`${TEETHID_BASE}/review/case/${i}`, { timeout: 180000 }).then(r => r.data),
+    fetchPlyGz(`/review/scan/${i}/upper`, `case-${i}-upper.ply`),
+    fetchPlyGz(`/review/scan/${i}/lower`, `case-${i}-lower.ply`),
+    fetchPlyGz(`/review/design/${i}`, `case-${i}-design.ply`),
+  ]);
+  return { ...info, files: { upper, lower, design }, load_s: (performance.now() - t0) / 1000 };
+};
+
+/** verdict: label (the label is right) | ai | edited (neither: the person's chart) | unsure. */
+const sendReviewVerdict = async ({ i, final, verdict, note, ai }) =>
+  (await axios.post(`${TEETHID_BASE}/review/verdict`, { i, final, verdict, note, ai }, { timeout: 30000 })).data;
+
+export {
+  describeTeethIdError, getReviewCases, getTeethIdHealth, loadReviewCase, predictTeeth, sendReviewVerdict,
+  sendTeethFeedback,
+};

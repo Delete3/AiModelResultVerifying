@@ -1,5 +1,5 @@
 /* eslint-disable react/prop-types -- props are documented at each component; no prop-types dependency here */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Button, Segmented, Select, Tag } from 'antd';
 
@@ -244,6 +244,17 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
     CaseScene.showResultLayers();
     setResult(null);
   };
+
+  // The AI齒位 tab replaces the scans too (its own upload, its 困難案例): a result made from the
+  // old ones is put away, as an upload here does (uploadScan already did; once more is harmless).
+  // Only CaseScene.setScan / removeScan move the revision.
+  const seenRevision = useRef(scene.revision);
+  useEffect(() => {
+    if (scene.revision === seenRevision.current) return;
+    seenRevision.current = scene.revision;
+    dropJob();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a replaced scan is the only trigger
+  }, [scene.revision]);
 
   const chooseProduct = value => {
     if (value === product) return;
