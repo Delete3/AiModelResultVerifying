@@ -4,6 +4,7 @@ $crown: #d9480f;
 $implant: #1971c2;
 $pontic: #7048e8;
 $inlay: #2b8a3e;
+$veneer: #0c8599;
 $disagree: #fab005;
 
 .teethid-mode {
@@ -95,6 +96,13 @@ $disagree: #fab005;
     .teethid-kind { color: $inlay; }
   }
 
+  &.kind-veneer {
+    border-color: $veneer;
+    background: #e3fafc;
+
+    .teethid-kind { color: $veneer; }
+  }
+
   &.unsure {
     border-style: dashed;
     border-width: 2px;
@@ -111,7 +119,7 @@ $disagree: #fab005;
   }
 
   // review: the label does not know this position (6000 knows only the designed tooth)
-  &.unknown:not(.kind-crown):not(.kind-implant):not(.kind-pontic):not(.kind-inlay) {
+  &.unknown:not(.kind-crown):not(.kind-implant):not(.kind-pontic):not(.kind-inlay):not(.kind-veneer) {
     background: repeating-linear-gradient(45deg, #f8f9fa, #f8f9fa 3px, #e9ecef 3px, #e9ecef 6px);
   }
 }
@@ -145,6 +153,7 @@ $disagree: #fab005;
   &.kind-implant { border-color: $implant; background: #e7f5ff; }
   &.kind-pontic { border-color: $pontic; background: #f3f0ff; }
   &.kind-inlay { border-color: $inlay; background: #ebfbee; }
+  &.kind-veneer { border-color: $veneer; background: #e3fafc; }
   &.disagree { outline: 2px solid $disagree; outline-offset: 1px; }
   &.unknown { background: repeating-linear-gradient(45deg, #f8f9fa, #f8f9fa 3px, #e9ecef 3px, #e9ecef 6px); }
   &.unsure { border: 2px dashed #868e96; }

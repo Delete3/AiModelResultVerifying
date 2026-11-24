@@ -8,7 +8,7 @@ import Editor from '../../utils/Editor';
 //               (approximate), filled with the suggested product's colour
 //   designs     困難案例 only: the technician's crowns / pontics, translucent amber, each with a
 //               white label of its FDI -- what the training label was made from
-const KIND_HEX = { crown: '#d9480f', implant: '#1971c2', pontic: '#7048e8', inlay: '#2b8a3e' };
+const KIND_HEX = { crown: '#d9480f', implant: '#1971c2', pontic: '#7048e8', inlay: '#2b8a3e', veneer: '#0c8599' };
 const DESIGN_COLOR = 0xfab005;
 
 const makeLabel = (text, color, outlined = false) => {

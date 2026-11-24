@@ -2,11 +2,12 @@
 import { useState } from 'react';
 import { Button, Popover } from 'antd';
 
-// Products a person can put in a cell. The model suggests the first four; 嵌體 is recorded by people
-// only (no training data yet), so the answers start to collect them.
-const KINDS = ['none', 'crown', 'implant', 'pontic', 'inlay'];
-const KIND_NAME = { none: '不做', crown: '牙冠', implant: '植體', pontic: '橋體', inlay: '嵌體' };
-const KIND_SHORT = { none: '', crown: '冠', implant: '植', pontic: '橋', inlay: '嵌' };
+// Products a person can put in a cell. The model suggests the first four; 嵌體 (inlay / onlay) and
+// 貼片 (veneer) are recorded by people only until there is training data for them, so the answers start
+// to collect them. Neither is ever sent on as a crown: they go to a person.
+const KINDS = ['none', 'crown', 'implant', 'pontic', 'inlay', 'veneer'];
+const KIND_NAME = { none: '不做', crown: '牙冠', implant: '植體', pontic: '橋體', inlay: '嵌體', veneer: '貼片' };
+const KIND_SHORT = { none: '', crown: '冠', implant: '植', pontic: '橋', inlay: '嵌', veneer: '貼' };
 // The chart as a dentist reads it: the patient's right on the left of the screen.
 const ROWS = [
   { jaw: 'upper', fdis: [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28] },
@@ -25,7 +26,7 @@ const changesOf = (from, to) => [...new Set([...Object.keys(from), ...Object.key
 
 /**
  * The 2 x 16 tooth chart. Each cell shows the person's answer (final); a click opens 不做／牙冠／植體／
- * 橋體／嵌體 with what the AI (and, for a review case, the label) said.
+ * 橋體／嵌體／貼片 with what the AI (and, for a review case, the label) said.
  *
  * Props: final, onChoose(fdi, kind), ai (the AI's answer), teeth (FDI -> the service's per-position
  * probabilities), base (what a cell counts as changed against: the AI's answer, or a review case's
@@ -94,6 +95,7 @@ const ChartLegend = ({ review }) => <div className='teethid-legend'>
   <span className='teethid-swatch kind-implant' />植體
   <span className='teethid-swatch kind-pontic' />橋體
   <span className='teethid-swatch kind-inlay' />嵌體
+  <span className='teethid-swatch kind-veneer' />貼片
   <span className='teethid-swatch unsure' />AI 不確定
   {review && <><span className='teethid-swatch disagree' />AI 和標籤不同</>}
   {review && <><span className='teethid-swatch unknown' />標籤不知道</>}

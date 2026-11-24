@@ -7,8 +7,9 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 // FDI positions to make and as what (crown / implant / pontic); the person corrects the chart and
 // confirms, and the service keeps the confirmed answer and the scans on the box, to measure the
 // model and, later, to calibrate when a suggestion may be taken without a look. It never does that
-// today. A person may also record 嵌體 (inlay), which the model cannot suggest yet. Model, numbers
-// and the service itself: the laptop's docs/teeth-id.md, docs/teeth-id-trial.md (2026-11-24).
+// today. A person may also record 嵌體 (inlay / onlay) or 貼片 (veneer), which the model cannot suggest
+// yet. Model, numbers and the service itself: the laptop's docs/teeth-id.md, docs/teeth-id-trial.md
+// (2026-11-24).
 const TEETHID_BASE = '/api/teethid';
 
 const describeTeethIdError = error => {
