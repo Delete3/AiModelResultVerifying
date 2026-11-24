@@ -155,6 +155,9 @@ const FLOWTOOTH_PROD_API_URL = process.env.FLOWTOOTH_PROD_API_URL || 'http://127
 // ai-jaw-direction-prod. Not 8000: that port is published by the training container and has
 // nothing listening behind it, so the old default answered every request with a proxy 500.
 const DIRECTION_API_URL = process.env.DIRECTION_API_URL || 'http://127.0.0.1:8020'
+// teethid-api: the AI齒位 tab's trial service (2026-11-24). Published on the docker bridge only
+// (172.17.0.1:8042, never the LAN), which this container reaches as host.docker.internal.
+const TEETHID_API_URL = process.env.TEETHID_API_URL || 'http://host.docker.internal:8042'
 // MARGIN_CURRENT_API_URL is kept as a compatibility fallback for older compose files.
 const MARGIN_V6_API_URL = process.env.MARGIN_V6_API_URL || process.env.MARGIN_CURRENT_API_URL || 'http://127.0.0.1:8011'
 // Vite 5.4.12+ refuses any request whose Host header it does not recognise, so reaching
@@ -1137,6 +1140,12 @@ export default defineConfig({
         target: DIRECTION_API_URL,
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api\/direction/, '')
+      },
+      // No credentials: the service is on this box and only the docker bridge can reach it.
+      '/api/teethid': {
+        target: TEETHID_API_URL,
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api\/teethid/, ''),
       },
       '/api/margin': {
         target: 'http://localhost:8001',

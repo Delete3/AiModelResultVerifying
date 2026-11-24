@@ -18,6 +18,8 @@ import LegacyTools from './legacy/LegacyTools';
 import PreviewOverlay from './preview/PreviewOverlay';
 import PreviewPanel from './preview/PreviewPanel';
 import SceneOverlay from './SceneOverlay';
+import TeethIdMarkers from './teethid/teethIdMarkers';
+import TeethIdPanel from './teethid/TeethIdPanel';
 import ToothAlignOverlay from './toothalign/ToothAlignOverlay';
 import ToothAlignPanel from './toothalign/ToothAlignPanel';
 import ToothSegOverlay from './toothseg/ToothSegOverlay';
@@ -58,6 +60,8 @@ function App({ appSwitcher }) {
     if (tab === 'toothseg') ToothSegScene.setActive(true);
     if (tab === 'toothalign') ToothAlignScene.setActive(true);
     MarginEditor.setSuspended(tab === 'preview' || tab === 'toothseg' || tab === 'toothalign');
+    // AI齒位 shows the case (layer 0) with its own labels on it, only while it is open.
+    TeethIdMarkers.setActive(tab === 'teethid');
   }, [tab]);
 
   // The margin is drawn on the arch that holds the tooth. While the FDI field holds
@@ -100,6 +104,14 @@ function App({ appSwitcher }) {
                     scene={scene}
                     active={tab === 'design'}
                   />,
+                },
+                {
+                  // Trial (2026-11-24): the teeth-id model reads the case's two scans and fills
+                  // the tooth chart; the person fixes it and confirms, and the answer is kept on
+                  // this box (teethid-api) to measure the model. Uses the design tab's scans.
+                  key: 'teethid',
+                  label: 'AI齒位',
+                  children: <TeethIdPanel />,
                 },
                 {
                   key: 'preview',
