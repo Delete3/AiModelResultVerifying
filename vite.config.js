@@ -158,6 +158,9 @@ const DIRECTION_API_URL = process.env.DIRECTION_API_URL || 'http://127.0.0.1:802
 // teethid-api: the AI齒位 tab's trial service (2026-11-24). Published on the docker bridge only
 // (172.17.0.1:8042, never the LAN), which this container reaches as host.docker.internal.
 const TEETHID_API_URL = process.env.TEETHID_API_URL || 'http://host.docker.internal:8042'
+// jaw-side-test: the jaw service's TEST build with /classify (upper or lower?), for the 牙冠設計
+// tab's case section (2026-11-25). Like teethid-api, on the docker bridge only (172.17.0.1:8043).
+const JAWSIDE_API_URL = process.env.JAWSIDE_API_URL || 'http://host.docker.internal:8043'
 // MARGIN_CURRENT_API_URL is kept as a compatibility fallback for older compose files.
 const MARGIN_V6_API_URL = process.env.MARGIN_V6_API_URL || process.env.MARGIN_CURRENT_API_URL || 'http://127.0.0.1:8011'
 // Vite 5.4.12+ refuses any request whose Host header it does not recognise, so reaching
@@ -1146,6 +1149,12 @@ export default defineConfig({
         target: TEETHID_API_URL,
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api\/teethid/, ''),
+      },
+      // The same: on this box, docker bridge only, no credentials.
+      '/api/jawside': {
+        target: JAWSIDE_API_URL,
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api\/jawside/, ''),
       },
       '/api/margin': {
         target: 'http://localhost:8001',

@@ -84,6 +84,9 @@ class CaseScene {
       revision: this.revision,
       upperName: this.files.upper?.name ?? null,
       lowerName: this.files.lower?.name ?? null,
+      // What the upper/lower classifier said about each scan (setScanSide); it travels with the mesh.
+      upperSide: this.meshes.upper?.userData.jawSide ?? null,
+      lowerSide: this.meshes.lower?.userData.jawSide ?? null,
       visible: { ...this.visible },
       translucent: this.translucent,
       crownTranslucent: Boolean(this.meshes.crown?.material.transparent),
@@ -111,9 +114,11 @@ class CaseScene {
   /**
    * @param {'upper'|'lower'} jaw
    * @param {File} file
+   * @param {THREE.BufferGeometry} [parsed] the file already read (loadGeometry), e.g. to ask which
+   *   arch it is before choosing the slot; read here otherwise.
    */
-  async setScan(jaw, file) {
-    const geometry = await loadGeometry(file);
+  async setScan(jaw, file, parsed = null) {
+    const geometry = parsed ?? await loadGeometry(file);
     if (!geometry) throw new Error(`${file.name} 不是可讀的 STL / PLY / TRI`);
     const firstScan = !this.meshes.upper && !this.meshes.lower;
 
@@ -151,6 +156,45 @@ class CaseScene {
     this.files[jaw] = null;
     this.revision += 1;
     if (!silent) this.emit();
+  }
+
+  /**
+   * Upper and lower trade slots: the scans were in the wrong ones (the classifier said so, or the
+   * person did). Each mesh keeps its geometry and what the classifier said about it; its colour,
+   * name and visibility follow the new slot. A reference ring is put away (it belongs to a job made
+   * with the old arrangement), and the revision moves, so the margin editor lets go of a ring drawn
+   * on the old prep arch and a job on screen is put away, as after an upload.
+   */
+  swapScans() {
+    const { upper, lower } = this.meshes;
+    if (!upper && !lower) return;
+    if (this.referenceRing) this.clearReferenceRing({ silent: true });
+    this.meshes.upper = lower;
+    this.meshes.lower = upper;
+    [this.files.upper, this.files.lower] = [this.files.lower, this.files.upper];
+    for (const jaw of ['upper', 'lower']) {
+      const mesh = this.meshes[jaw];
+      if (!mesh) continue;
+      mesh.name = `scan-${jaw}`;
+      mesh.material.color.set(SCAN_COLOR[jaw]);
+      this.applyScanLook(jaw);
+    }
+    this.revision += 1;
+    this.emit();
+  }
+
+  /**
+   * Record what the upper/lower classifier said about a scan mesh ({ pending } while asking,
+   * { error } or { logit, pUpper, confident, pairMargin, singleLogit }). Kept on the mesh, so it
+   * follows the scan through swapScans and goes with it when the scan is replaced; an answer for a
+   * scan no longer on screen is dropped. Does not move the revision: nothing drawn changes.
+   * @param {THREE.Mesh} mesh
+   * @param {object|null} side
+   */
+  setScanSide(mesh, side) {
+    if (!mesh || (mesh !== this.meshes.upper && mesh !== this.meshes.lower)) return;
+    mesh.userData.jawSide = side;
+    this.emit();
   }
 
   applyScanLook(jaw) {

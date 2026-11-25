@@ -189,6 +189,59 @@ $muted: #6b7280;
     padding: 2px 0 0;
     font-size: 12px;
   }
+
+  // The classifier's tag and 移除 under the file name.
+  .scan-slot-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2px 6px;
+    margin-top: 4px;
+
+    .ant-tag {
+      margin: 0;
+    }
+  }
+}
+
+// 牙冠設計 → 病例: drop one or two scans and the upper/lower classifier sorts them (CaseSection).
+.scan-sort-drop {
+  display: block;
+  margin-bottom: 8px;
+
+  .ant-upload-drag .ant-upload-btn {
+    padding: 8px 10px;
+  }
+}
+
+.scan-sort-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: $muted;
+
+  b {
+    font-size: 13px;
+    color: #374151;
+  }
+}
+
+.scan-sort-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+
+  .health-line {
+    margin-top: 0;
+  }
+}
+
+.scan-sort-action {
+  margin-top: 6px;
 }
 
 .button-grid {

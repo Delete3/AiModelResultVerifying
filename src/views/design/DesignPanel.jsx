@@ -11,7 +11,9 @@ import {
   getPipelineHealth, isAnteriorFdi, isPosteriorFdi, singleArchTargets, CROWN_MODELS, PIPELINE_MODES, PIPELINE_TARGETS,
   runPipelineJob,
 } from '../../utils/function/EzaiPipelineApi';
+import { classifyScans, describeJawSideError, sideOf } from '../../utils/function/JawSideApi';
 import { loadLibraryIndex } from '../../utils/function/peek/peekBase';
+import { loadGeometry } from '../../utils/loader/loadGeometry';
 import { useMarginEditor } from '../../utils/tool/useStores';
 import PeekBuilder from '../peek/peekBuilder';
 import PeekLowerSection from '../peek/PeekLowerSection';
@@ -135,6 +137,9 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
   const [scanError, setScanError] = useState(null);
+  // Sorting scans into upper / lower: what it is doing now, and the browser's timings of the last one.
+  const [sorting, setSorting] = useState(null);
+  const [sortInfo, setSortInfo] = useState(null);
   const [libraryIndex, setLibraryIndex] = useState(null);
   const [peekEnabled, setPeekEnabled] = useState(true);
   const [peekParams, setPeekParams] = useState({ ...PEEK_DEFAULTS });
@@ -247,7 +252,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
 
   // The AI齒位 tab replaces the scans too (its own upload, its 困難案例): a result made from the
   // old ones is put away, as an upload here does (uploadScan already did; once more is harmless).
-  // Only CaseScene.setScan / removeScan move the revision.
+  // Only CaseScene.setScan / removeScan / swapScans move the revision.
   const seenRevision = useRef(scene.revision);
   useEffect(() => {
     if (scene.revision === seenRevision.current) return;
@@ -301,25 +306,99 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
     if (checked && !site.occlusalDetail && where) chooseTarget(where);
   };
 
+  // After a scan went into a slot (an upload, the AI's sorting, a swap): what was made from the old
+  // arrangement goes.
+  const scanChanged = jaw => {
+    dropJob();
+    if (CaseScene.referenceRing?.parent === CaseScene.meshes[jaw] || !CaseScene.meshes[prepJaw]) {
+      CaseScene.clearReferenceRing();
+    }
+    if (jaw === prepJaw) {
+      setPeekSpec(prev => ({ ...prev, viewAxis: null }));
+      setStumpSpec(prev => ({ ...prev, viewAxis: null }));
+    }
+  };
+
+  // A scan put in a slot by hand is still shown to the upper/lower classifier, which only labels
+  // it: moving it is the person's call (上下對調).
+  const askSide = async (mesh, name) => {
+    CaseScene.setScanSide(mesh, { pending: true });
+    try {
+      const response = await classifyScans([{ geometry: mesh.geometry, name }]);
+      CaseScene.setScanSide(mesh, sideOf(response, 0));
+    } catch (sideError) {
+      CaseScene.setScanSide(mesh, { error: describeJawSideError(sideError) });
+    }
+  };
+
   const uploadScan = jaw => async file => {
     setScanError(null);
+    setSortInfo(null);
     try {
-      await CaseScene.setScan(jaw, file);
-      dropJob();
-      if (CaseScene.referenceRing?.parent === CaseScene.meshes[jaw] || !CaseScene.meshes[prepJaw]) {
-        CaseScene.clearReferenceRing();
-      }
-      if (jaw === prepJaw) {
-        setPeekSpec(prev => ({ ...prev, viewAxis: null }));
-        setStumpSpec(prev => ({ ...prev, viewAxis: null }));
-      }
+      const mesh = await CaseScene.setScan(jaw, file);
+      scanChanged(jaw);
+      askSide(mesh, file.name);
     } catch (uploadError) {
       setScanError(uploadError.message);
     }
     return false;
   };
 
+  // One or two scans at once, slot unknown: the classifier sorts them. Two scans are decided as a
+  // pair (the larger logit is the upper arch); one goes where it alone points. If the classifier
+  // cannot answer, two scans go in in the order given and one waits for a slot to be chosen.
+  const uploadSorted = async files => {
+    setScanError(null);
+    setSortInfo(null);
+    if (files.length > 2) {
+      setScanError(`一次放一個或兩個口掃（同一病例的上顎、下顎），這次選了 ${files.length} 個`);
+      return;
+    }
+    setSorting('讀取口掃…');
+    try {
+      const parsed = await Promise.all(files.map(async file => ({ file, geometry: await loadGeometry(file) })));
+      const unreadable = parsed.find(p => !p.geometry);
+      if (unreadable) throw new Error(`${unreadable.file.name} 不是可讀的 STL / PLY / TRI`);
+      setSorting('AI 判斷上下顎…');
+      let response = null;
+      let failure = null;
+      try {
+        response = await classifyScans(parsed.map(p => ({ geometry: p.geometry, name: p.file.name })));
+        if (!response.success) failure = response.results.find(r => !r.success)?.error ?? '無法判斷';
+      } catch (sideError) {
+        failure = describeJawSideError(sideError);
+      }
+      let slots;   // jaw -> index into files
+      if (!failure && parsed.length === 2) slots = { upper: response.pair.upper, lower: response.pair.lower };
+      else if (!failure) slots = { [response.results[0].jaw]: 0 };
+      else if (parsed.length === 2) slots = { upper: 0, lower: 1 };
+      else {
+        setScanError(`AI 沒辦法判斷 ${files[0].name} 是上顎還是下顎：${failure}。請直接放進上顎或下顎。`);
+        return;
+      }
+      for (const [jaw, i] of Object.entries(slots)) {
+        const mesh = await CaseScene.setScan(jaw, parsed[i].file, parsed[i].geometry);
+        CaseScene.setScanSide(mesh, response ? sideOf(response, i) : { error: failure });
+        scanChanged(jaw);
+      }
+      if (failure) setScanError(`AI 判斷上下顎失敗：${failure}。先照選檔的順序放（第一個當上顎），請自己確認，不對就按「上下對調」。`);
+      else setSortInfo(response.client);
+    } catch (uploadError) {
+      setScanError(uploadError.message);
+    } finally {
+      setSorting(null);
+    }
+  };
+
+  const swapScans = () => {
+    setScanError(null);
+    CaseScene.swapScans();
+    scanChanged('upper');
+    scanChanged('lower');
+  };
+
   const removeScan = jaw => {
+    setSortInfo(null);
     CaseScene.removeScan(jaw);
     dropJob();
     if (jaw === prepJaw) {
@@ -519,9 +598,13 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
       prepJaw={prepJaw}
       prepRole={meta.prepRole}
       scene={scene}
-      busy={running}
+      busy={running || sorting}
       onUpload={uploadScan}
+      onUploadSorted={uploadSorted}
+      onSwap={swapScans}
       onRemove={removeScan}
+      sorting={sorting}
+      sortInfo={sortInfo}
       scanError={scanError}
       ignoreOpposing={ignoreOpposing}
       setIgnoreOpposing={setIgnoreOpposing}
