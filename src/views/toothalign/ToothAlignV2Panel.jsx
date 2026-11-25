@@ -40,6 +40,13 @@ const PARAMS = {
   arranged: { step: 'align', label: '排好的網格', options: [[false, '不附（預設）'], [true, '附在結果包']] },
 };
 const DEFAULTS = { seg: 'ssm', crown: 'fit', root: 'virtual', res: 128, fast_roots: true, arranged: false };
+// fixed_teeth (排牙, 2026-11-25): the teeth the arrangement leaves where they are, picked on a tooth
+// chart as the patient faces you (upper 18-11 | 21-28, lower 48-41 | 31-38). Sent only when one is picked.
+const CHART = [[[18, 17, 16, 15, 14, 13, 12, 11], [21, 22, 23, 24, 25, 26, 27, 28]],
+  [[48, 47, 46, 45, 44, 43, 42, 41], [31, 32, 33, 34, 35, 36, 37, 38]]];
+const FIXED_HELP = '這些牙不旋轉、不平移（矩陣是單位矩陣），其他牙照常排。只送牙冠、或有整顆牙時，收縫會讓鄰牙往固定的牙靠；'
+  + '口掃切出的牙冠（沒有整顆牙）只是把固定的牙放回原位。輸入裡沒有的牙會略過並給警告。'
+  + '牙位圖：橫線上面是上顎、下面是下顎，病人右側在左邊。';
 const ABO_ROWS = [
   ['A', '排列'], ['MR', '邊緣嵴'], ['BLI', '頰舌傾斜'], ['OC', '咬合接觸'], ['OR', '咬合關係'],
   ['OJ', '覆蓋'], ['IPC', '鄰接接觸'], ['RA', '牙根平行'], ['ABO7', '總分扣掉 RA'], ['TOTAL', '總分'],
@@ -71,6 +78,7 @@ const ToothAlignV2Panel = () => {
   const [target, setTarget] = useState('dispatcher');
   const [steps, setSteps] = useState(['segment', 'generate', 'align']);
   const [params, setParams] = useState(DEFAULTS);
+  const [fixedTeeth, setFixedTeeth] = useState([]);   // FDI numbers, sorted
   const [reach, setReach] = useState({});
   const [health, setHealth] = useState(null);
   const [running, setRunning] = useState(false);
@@ -109,6 +117,11 @@ const ToothAlignV2Panel = () => {
   const combination = combinationOf(activeSteps);
   const conflict = activeSteps.includes('align') && activeSteps.includes('generate') && params.root === 'none';
   const crownsReady = Boolean(crowns && !crowns.info.problems.length);
+  // the teeth the next job's input has, when known (crowns zip, or the bundle it chains from): the chart dims the rest
+  const knownTeeth = byCrowns
+    ? (crowns ? new Set(['upper', 'lower'].flatMap(jaw => crowns.info.teeth[jaw].map(t => Number(t.fdi)))) : null)
+    : ref ? new Set(['upper', 'lower'].flatMap(jaw => [...new Set(ref.bundle.labels[jaw] ?? [])]).filter(l => l !== 0 && l !== 254))
+      : null;
 
   const showScans = next => {
     ToothAlignScene.clearResults();
@@ -140,6 +153,7 @@ const ToothAlignV2Panel = () => {
     setCrowns(null);
     setResult(null);
     setError(null);
+    setFixedTeeth([]);
   };
 
   const switchMode = next => {
@@ -179,6 +193,7 @@ const ToothAlignV2Panel = () => {
   };
 
   const toggleStep = key => setSteps(s => (s.includes(key) ? s.filter(k => k !== key) : [...s, key]));
+  const toggleFixed = fdi => setFixedTeeth(f => (f.includes(fdi) ? f.filter(t => t !== fdi) : [...f, fdi].sort((a, b) => a - b)));
 
   /** Draw a bundle on the scans on screen: the crowns from its labels, its teeth, the plan applied. */
   const draw = bundle => {
@@ -231,6 +246,7 @@ const ToothAlignV2Panel = () => {
     const startedAt = performance.now();
     const sent = Object.fromEntries(Object.entries(params).filter(([key, value]) =>
       steps.includes(PARAMS[key].step) && value !== DEFAULTS[key]));
+    if (steps.includes('align') && fixedTeeth.length) sent.fixed_teeth = fixedTeeth;
     try {
       const submitted = await submitV2Job({
         target, steps, params: sent, scans: segments ? files : null, ref: ref?.id,
@@ -329,6 +345,7 @@ const ToothAlignV2Panel = () => {
       「分派器（測試站）」就是矯正團隊串接的網址（經 AI 分派器，口掃經這台主機放上 S3）；「嘉義 5090（直接）」直接打嘉義的 v2 服務。
       畫面上的分牙、牙齒、排牙都是從結果包畫的：標記照面切開畫面上的口掃，排牙＝plan.json 的矩陣套在牙齒（沒有整顆牙時套在牙冠）上。
       手上已經是分開的牙冠時，輸入選「只送牙冠」：一個 zip、每顆牙一個檔，只排牙（c）。
+      排牙時可以在牙位圖上點選「固定牙齒」（<code>fixed_teeth</code>）：那幾顆不旋轉、不平移，其他牙照常排。
     </p>
 
     <ToothSsmDocs />
@@ -416,6 +433,28 @@ const ToothAlignV2Panel = () => {
             options={p.options.map(([value, label]) => ({ value, label }))} />
         </label>)}
       </div>
+      {activeSteps.includes('align') && <div className='fixed-teeth' style={{ margin: '6px 0' }}>
+        <div className='health-line'>
+          <Tooltip title={FIXED_HELP}><span style={{ borderBottom: '1px dashed #999', cursor: 'help' }}>固定牙齒</span></Tooltip>
+          （<code>fixed_teeth</code>）：{fixedTeeth.length ? fixedTeeth.join('、') : '不固定（預設）'}
+          {fixedTeeth.length > 0 && <Button size='small' type='link' disabled={running} onClick={() => setFixedTeeth([])}>清除</Button>}
+        </div>
+        {CHART.map((row, r) => <div key={r} style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', columnGap: 6, rowGap: 2,
+          marginTop: r ? 4 : 0, paddingTop: r ? 4 : 0, borderTop: r ? '1px solid #bbb' : 'none' }}>
+          {row.map((half, h) => <div key={h} style={{ display: 'flex', gap: 2 }}>
+            {half.map(fdi => {
+              const absent = knownTeeth && !knownTeeth.has(fdi);
+              return <Tooltip key={fdi} title={absent ? '這筆輸入沒有這顆牙：服務會略過並給警告' : null}>
+                <Tag.CheckableTag checked={fixedTeeth.includes(fdi)} onChange={() => !running && toggleFixed(fdi)}
+                  style={{ margin: 0, padding: '0 2px', minWidth: 24, fontSize: 12, textAlign: 'center', border: '1px solid #d9d9d9',
+                    opacity: absent ? 0.4 : 1, ...(fixedTeeth.includes(fdi) ? { background: '#e8833a', borderColor: '#e8833a' } : {}) }}>
+                  {fdi}
+                </Tag.CheckableTag>
+              </Tooltip>;
+            })}
+          </div>)}
+        </div>)}
+      </div>}
       {conflict && <div className='health-line bad'>牙根選「不接牙根」時不能排牙：服務會回 conflicting_params</div>}
       <div className='button-grid'>
         <Button type='primary' loading={running} disabled={!activeSteps.length || (byCrowns ? !crownsReady : !segments && !ref)} onClick={run}>
@@ -473,6 +512,9 @@ const ToothAlignV2Panel = () => {
               <span>{fdis.length} 顆</span>
               {debris(jaw) > 0 && <Tooltip title='分牙前移掉的漂浮碎片：標記是 254'><Tag>碎片 {debris(jaw)} 面</Tag></Tooltip>}
               {kept.length > 0 && <Tooltip title='排牙模型不處理的牙，原位保留'><Tag>保留 {kept.join('、')}</Tag></Tooltip>}
+              {plan?.jaws?.[jaw]?.fixed?.length > 0 && <Tooltip title='fixed_teeth：沒有旋轉、沒有平移（矩陣是單位矩陣）'>
+                <Tag color='orange'>固定 {plan.jaws[jaw].fixed.join('、')}</Tag>
+              </Tooltip>}
               {plan?.jaws?.[jaw]?.moved && <Tag>{plan.jaws[jaw].moved === 'teeth' ? '移動整顆牙' : '移動牙冠'}</Tag>}
             </div>
             <table className='toothseg-table'>
@@ -482,7 +524,8 @@ const ToothAlignV2Panel = () => {
                 {plan && <><th>旋轉 °</th><th>位移 mm</th></>}
               </tr></thead>
               <tbody>{fdis.map(fdi => <tr key={fdi}>
-                <td><span className='fdi-swatch' style={{ background: palette[fdi] ?? '#ccc' }} />{fdi}</td>
+                <td><span className='fdi-swatch' style={{ background: palette[fdi] ?? '#ccc' }} />{fdi}
+                  {moves[fdi]?.fixed && <Tag color='orange' style={{ marginLeft: 4 }}>固定</Tag>}</td>
                 <td>{teeth.has(fdi) ? '✓' : bundle.teeth.length ? <span className='bad'>✗</span> : '—'}</td>
                 {plan && <>
                   <td className={moves[fdi]?.rot_deg > 20 ? 'bad' : ''}>{moves[fdi] ? moves[fdi].rot_deg.toFixed(1) : '—'}</td>
