@@ -10,6 +10,11 @@
 // user changed is sent (null = the service's choice). Both production pipelines and the dispatcher
 // take library and cutback since 2026-11-17 (ezai-pipeline f01a7a7); cutback has two styles there
 // (the user chose them on 2026-11-13).
+//
+// `finish` (a target flagged `abutmentFinish`: ezai-pipeline feature/abutment-qc, 2026-11-25, the
+// custom abutment as QC asked): Gingival Depth on all shapes and both products; for 「支台齒」 the
+// tip radius and the anterior lingual; and there the library stump grows to GROW_CLEARANCE off the
+// antagonist instead of keeping its natural height (app/abutment_finish.py, app/library_stump.py).
 
 const family = shape => (shape === 'virtual' ? 'virtual' : 'library');
 
@@ -20,7 +25,10 @@ const HEIGHT = {
 const SHOULDER_RANGE = [0.3, 1.5];
 const DEFAULT_SHOULDER = { virtual: 0.8, library: 0.6 };
 const CLEARANCE_RANGE = [0.5, 3.0];
+// no_abutment's library stump and the cutback's base keep their natural height, lowered to this.
 const DEFAULT_CLEARANCE = 1.0;
+// mode=stump's library stump on a `finish` target grows to this.
+const GROW_CLEARANCE = 1.5;
 // scaled (2026-11-13): ring's shoulder and walls, the crown's own occlusal form scaled in plan into
 // the stump's top; ring (2026-10-14): walls and occlusal (along the axis) from the ring. Always sent
 // by name.
@@ -34,6 +42,20 @@ const OCCLUSAL_RANGE = [0.5, 3.0];
 const DEFAULT_CUTBACK = { scaled: 1.0, ring: 1.0 };
 const DEFAULT_OCCLUSAL = 1.8;
 
+// Gingival Depth, as Dent Designer's: negative = the margin below the gingiva, mm.
+const DEPTH_RANGE = [-3.0, 0.0];
+const GINGIVAL_SIDES = [['buccal', '頰／唇側'], ['lingual', '舌側'], ['mesial', '近心'], ['distal', '遠心']];
+const SIDE_SHORT = { buccal: '頰', lingual: '舌', mesial: '近', distal: '遠' };
+const NO_DEPTH = { buccal: 0, lingual: 0, mesial: 0, distal: 0 };
+const TIP_RADIUS_RANGE = [0, 1.0];
+const DEFAULT_TIP_RADIUS = 0.5;
+const LINGUAL_STYLES = [
+  { value: 'straight', label: '拉直（預設）' },
+  { value: 'as_built', label: '照原樣' },
+];
+const LINGUAL_MIN_RANGE = [0.3, 1.5];
+const DEFAULT_LINGUAL_MIN = 0.6;
+
 const SHAPE_LABEL = { virtual: '通用虛擬支台齒', library: '資料庫支台齒', cutback: 'Cutback 支台齒' };
 const AXIS_SOURCE = { natural: '自然傾斜', view: '目前視角', manual: '指定' };
 
@@ -42,13 +64,17 @@ const initialSpec = shape => ({
   heightMode: 'auto',
   height: HEIGHT[family(shape)].initial,
   shoulder: DEFAULT_SHOULDER[family(shape)],
-  clearance: DEFAULT_CLEARANCE,
+  clearance: null, // null: the service's default (defaultClearance)
   cutbackStyle: 'scaled',
   cutbackMm: DEFAULT_CUTBACK.scaled,
   occlusalMm: DEFAULT_OCCLUSAL,
   axisMode: 'natural',
   axis: [0, 0, 1],
   viewAxis: null,
+  depth: { ...NO_DEPTH },
+  tipRadius: DEFAULT_TIP_RADIUS,
+  lingual: 'straight',
+  lingualMin: DEFAULT_LINGUAL_MIN,
 });
 
 /** Another shape; between the virtual stump and the library ones, the numbers with other bounds start over. */
@@ -59,12 +85,22 @@ const withShape = (spec, shape) => (family(shape) === family(spec.shape)
 const isLibrary = spec => family(spec.shape) === 'library';
 const axisOk = spec => spec.axis.every(Number.isFinite) && Math.hypot(...spec.axis) > 1e-6;
 
+/** The clearance the service keeps when none is sent. `grow`: mode=stump on a `finish` target. */
+const defaultClearance = (spec, grow) => (grow && spec.shape === 'library' ? GROW_CLEARANCE : DEFAULT_CLEARANCE);
+
 /** The insertion axis that will be sent ([x, y, z], the scans' frame), or null for the natural lean. */
 const sentAxis = spec => {
   if (!isLibrary(spec)) return null;
   if (spec.axisMode === 'manual') return axisOk(spec) ? spec.axis : null;
   return spec.axisMode === 'view' ? spec.viewAxis : null;
 };
+
+/** The four Gingival Depths when any is set (the service takes the four together), else null. */
+const sentDepth = spec => (Object.values(spec.depth).some(v => Number(v) !== 0) ? { ...spec.depth } : null);
+
+/** 「頰 -0.7 · 舌 -1.0 · 近 -1.0 · 遠 -0.7」 for a tag. */
+const depthLabel = depth => GINGIVAL_SIDES
+  .map(([side]) => `${SIDE_SHORT[side]} ${Number(depth?.[side] ?? 0).toFixed(1)}`).join(' · ');
 
 /** What is missing before this stump can be sent. */
 const specBlockers = spec => {
@@ -81,7 +117,7 @@ const libraryFields = spec => {
   return {
     height: spec.heightMode === 'manual' && !cutback ? spec.height : null,
     shoulder: spec.shoulder !== DEFAULT_SHOULDER.library ? spec.shoulder : null,
-    clearance: spec.clearance !== DEFAULT_CLEARANCE && !cutback ? spec.clearance : null,
+    clearance: spec.clearance != null && !cutback ? spec.clearance : null,
     axis: sentAxis(spec),
     cutback: cutback ? {
       cutbackStyle: spec.cutbackStyle,
@@ -91,8 +127,8 @@ const libraryFields = spec => {
   };
 };
 
-/** runPipelineJob's `stump` (mode=stump). */
-const stumpOption = spec => {
+/** runPipelineJob's `stump` (mode=stump). `finish`: the target is flagged `abutmentFinish`. */
+const stumpOption = (spec, { finish = false } = {}) => {
   const f = libraryFields(spec);
   return {
     heightMm: f.height,
@@ -100,15 +136,23 @@ const stumpOption = spec => {
     clearanceMm: f.clearance,
     insertionAxis: f.axis,
     ...(f.cutback ? { shape: 'cutback', ...f.cutback } : {}),
+    ...(finish ? {
+      gingivalDepth: sentDepth(spec),
+      tipRadiusMm: spec.tipRadius !== DEFAULT_TIP_RADIUS ? spec.tipRadius : null,
+      lingual: spec.lingual !== 'straight' ? spec.lingual : null,
+      lingualCrownMinMm: spec.lingual === 'straight' && spec.lingualMin !== DEFAULT_LINGUAL_MIN ? spec.lingualMin : null,
+    } : {}),
   };
 };
 
-/** runPipelineJob's `noAbutment` (PEEK abut). */
-const noAbutmentOption = spec => {
+/** runPipelineJob's `noAbutment` (PEEK abut). `finish`: the target is flagged `abutmentFinish`. */
+const noAbutmentOption = (spec, { finish = false } = {}) => {
+  const gingivalDepth = finish ? sentDepth(spec) : null;
   if (!isLibrary(spec)) {
     return {
       stumpHeightMm: spec.heightMode === 'manual' ? spec.height : null,
       stumpShoulderMm: spec.shoulder !== DEFAULT_SHOULDER.virtual ? spec.shoulder : null,
+      gingivalDepth,
     };
   }
   const f = libraryFields(spec);
@@ -119,11 +163,14 @@ const noAbutmentOption = spec => {
     clearanceMm: f.clearance,
     insertionAxis: f.axis,
     ...(f.cutback ?? {}),
+    gingivalDepth,
   };
 };
 
 export {
-  AXIS_SOURCE, CLEARANCE_RANGE, CUTBACK_RANGE, CUTBACK_STYLES, DEFAULT_CLEARANCE, DEFAULT_CUTBACK, DEFAULT_OCCLUSAL,
-  DEFAULT_SHOULDER, HEIGHT, OCCLUSAL_RANGE, SHAPE_LABEL, SHOULDER_RANGE, STYLE_NAME,
-  family, initialSpec, isLibrary, noAbutmentOption, sentAxis, specBlockers, stumpOption, withShape,
+  AXIS_SOURCE, CLEARANCE_RANGE, CUTBACK_RANGE, CUTBACK_STYLES, DEFAULT_CLEARANCE, DEFAULT_CUTBACK, DEFAULT_LINGUAL_MIN,
+  DEFAULT_OCCLUSAL, DEFAULT_SHOULDER, DEFAULT_TIP_RADIUS, DEPTH_RANGE, GINGIVAL_SIDES, GROW_CLEARANCE, HEIGHT,
+  LINGUAL_MIN_RANGE, LINGUAL_STYLES, NO_DEPTH, OCCLUSAL_RANGE, SHAPE_LABEL, SHOULDER_RANGE, STYLE_NAME, TIP_RADIUS_RANGE,
+  defaultClearance, depthLabel, family, initialSpec, isLibrary, noAbutmentOption, sentAxis, sentDepth, specBlockers,
+  stumpOption, withShape,
 };

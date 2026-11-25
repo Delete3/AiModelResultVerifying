@@ -22,7 +22,8 @@ const MODE_LABEL = {
   stump: '自訂 margin → 資料庫支台齒',
 };
 
-const HEIGHT_SOURCE = { natural: '自然高度', caller: '指定高度' };
+// grown: mode=stump's library stump grown to the neighbours' level (feature/abutment-qc).
+const HEIGHT_SOURCE = { natural: '自然高度', caller: '指定高度', grown: '長到鄰牙高度' };
 /** A library stump's record (manifest stump / no_abutment), as tags. */
 const libraryStumpTags = record => <>
   <Tag color='gold'>
@@ -73,6 +74,33 @@ const thicknessTag = fit => {
       {inside ? ` · ${t.inside_points} 點穿進支台齒` : ''}
     </Tag>
   </Tooltip>;
+};
+
+const SIDE_SHORT = { buccal: '頰', lingual: '舌', mesial: '近', distal: '遠' };
+/** Gingival Depth (feature/abutment-qc): manifest stump / no_abutment .gingival_depth. */
+const depthTag = record => {
+  const depth = record?.gingival_depth?.mm;
+  if (!depth) return null;
+  return <Tooltip title='margin 沿插入方向往牙齦下移；藍綠色線是降低後的 margin（口掃半透明才看得到）'>
+    <Tag color='cyan'>齦下 {Object.keys(SIDE_SHORT).map(side => `${SIDE_SHORT[side]} ${Number(depth[side] ?? 0).toFixed(1)}`).join(' · ')} mm</Tag>
+  </Tooltip>;
+};
+
+/** The stump's finishing (feature/abutment-qc): manifest stump.finish. */
+const finishTags = finish => {
+  if (!finish) return null;
+  const { tips, lingual } = finish;
+  return <>
+    {tips && <Tag color={tips.faces_flipped || tips.skipped ? 'orange' : 'default'}>
+      {tips.tip_radius_mm ? `尖端圓角 ${tips.tip_radius_mm} mm · 最多削 ${mm(tips.max_move_mm ?? 0)} mm` : '尖端不修圓'}
+      {tips.skipped ? '（沒做，見紀錄）' : ''}{tips.faces_flipped ? ` · ${tips.faces_flipped} 面翻轉` : ''}
+    </Tag>}
+    {lingual && <Tag>
+      前牙舌側拉直 · 最多補 {mm(lingual.max_fill_mm)} mm
+      {lingual.held_by_crown ? ` · ${lingual.held_by_crown} 點因牙冠最薄 ${lingual.crown_min_mm} mm 停住` : ''}
+      {lingual.held_by_antagonist ? ` · ${lingual.held_by_antagonist} 點因對咬停住` : ''}
+    </Tag>}
+  </>;
 };
 
 /**
@@ -196,6 +224,8 @@ const ResultView = ({ running, progress, error, result, onEditRing }) => {
             {library && libraryStumpTags(library)}
             {cutback && cutbackTags(cutback)}
             {result.stumpCrown && thicknessTag(result.stump?.fit)}
+            {finishTags(result.stump?.finish)}
+            {depthTag(result.stump ?? stump)}
             {relief > 0 && <Tag color='gold'>對咬被移開 {relief.toFixed(2)} mm</Tag>}
             {stump && !library && !cutback && <Tag color='green'>虛擬支台齒 {Number(stump.height_mm).toFixed(1)} mm{stump.height_source === 'caller' ? '（手動）' : ''}</Tag>}
             {stump && stump.site_room_mm != null && <Tag color={stump.site_room_mm < 3 ? 'red' : 'default'}>

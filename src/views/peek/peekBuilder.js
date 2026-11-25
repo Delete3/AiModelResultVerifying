@@ -19,18 +19,22 @@ class PeekBuilder {
    * @param {object} job
    * @param {Blob} job.crownBlob the job's crown.ply
    * @param {number[][]} job.marginOriginal the ring the job used, uploaded frame
+   * @param {number[][]|null} job.loftOriginal the margin the shell's rim stands on when the job sank
+   *   it below the gingiva (gingival_depth_*, margin.json "sunk"), uploaded frame; the implant is
+   *   still placed from marginOriginal
    * @param {number[][]} job.rotation alignment.json's rotation_matrix
    * @param {number} job.fdi
    * @param {ArrayLike<number>} job.prepPositions the preparation arch's vertex positions
    */
-  async setJob({ crownBlob, marginOriginal, rotation, fdi, prepPositions }) {
+  async setJob({ crownBlob, marginOriginal, loftOriginal = null, rotation, fdi, prepPositions }) {
     this.dispose();
     if (!rotation) throw new Error('結果裡沒有 alignment.json（擺正的旋轉），無法估計植體位置');
     const crown = new PLYLoader().parse(await crownBlob.arrayBuffer());
     const marginPoints = marginOriginal.map(([x, y, z]) => new THREE.Vector3(x, y, z));
     const startedAt = performance.now();
     const site = measureSite({ prepPositions, ring: marginPoints, rotation, fdi });
-    this.job = { crown, marginPoints, site, siteMs: performance.now() - startedAt, ready: null, readyKey: null };
+    const loftPoints = loftOriginal ? loftOriginal.map(([x, y, z]) => new THREE.Vector3(x, y, z)) : marginPoints;
+    this.job = { crown, marginPoints: loftPoints, site, siteMs: performance.now() - startedAt, ready: null, readyKey: null };
   }
 
   get hasJob() {

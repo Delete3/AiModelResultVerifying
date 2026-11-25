@@ -66,13 +66,16 @@ class AbutmentBuilder {
    * @param {object} job
    * @param {Blob} job.stumpBlob the job's stump.ply
    * @param {number[][]} job.marginOriginal the ring the job used, uploaded frame
+   * @param {number[][]|null} job.loftOriginal the margin the stump's open edge stands on when the job
+   *   sank it below the gingiva (gingival_depth_*, margin.json "sunk"), uploaded frame; the implant
+   *   is still placed from marginOriginal
    * @param {number[][]} job.rotation alignment.json's rotation_matrix
    * @param {number} job.fdi
    * @param {ArrayLike<number>} job.prepPositions the arch's vertex positions (the scan as uploaded)
    * @param {number[]} job.axis the stump's insertion axis, uploaded frame (manifest
    *   stump.insertion_axis_original)
    */
-  async setJob({ stumpBlob, marginOriginal, rotation, fdi, prepPositions, axis }) {
+  async setJob({ stumpBlob, marginOriginal, loftOriginal = null, rotation, fdi, prepPositions, axis }) {
     this.dispose();
     if (!rotation) throw new Error('結果裡沒有 alignment.json（擺正的旋轉），無法估計植體位置');
     if (!axis) throw new Error('結果裡沒有支台齒的插入方向');
@@ -80,8 +83,9 @@ class AbutmentBuilder {
     const marginPoints = marginOriginal.map(([x, y, z]) => new THREE.Vector3(x, y, z));
     const startedAt = performance.now();
     const site = measureSite({ prepPositions, ring: marginPoints, rotation, fdi });
+    const loftPoints = loftOriginal ? loftOriginal.map(([x, y, z]) => new THREE.Vector3(x, y, z)) : marginPoints;
     this.job = {
-      stump, marginPoints, site, axis: new THREE.Vector3(...axis).normalize(),
+      stump, marginPoints: loftPoints, site, axis: new THREE.Vector3(...axis).normalize(),
       siteMs: performance.now() - startedAt, ready: null, readyKey: null,
     };
   }

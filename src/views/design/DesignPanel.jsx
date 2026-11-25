@@ -30,7 +30,8 @@ import StumpOptions from './StumpOptions';
 import StumpRecord from './StumpRecord';
 import targetWith from './targetWith';
 import {
-  AXIS_SOURCE, SHAPE_LABEL, STYLE_NAME, initialSpec, isLibrary, noAbutmentOption, sentAxis, specBlockers, stumpOption,
+  AXIS_SOURCE, SHAPE_LABEL, STYLE_NAME, depthLabel, initialSpec, isLibrary, noAbutmentOption, sentAxis, sentDepth,
+  specBlockers, stumpOption,
 } from './stumpSpec';
 import useLowerBuild from './useLowerBuild';
 
@@ -190,12 +191,17 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
   const hasPrep = Boolean(prepJaw && has[prepJaw]);
   const hasOpposing = Boolean(opposingJaw && has[opposingJaw]);
   const singleArch = hasPrep && (!hasOpposing || ignoreOpposing);
-  const targetConfigured = viewerConfig?.targets?.[target] ?? true;
+  // A target on another's proxy (`configuredAs`, the abutment QC test endpoint) is reachable when that one is.
+  const configKey = key => PIPELINE_TARGETS[key]?.configuredAs ?? key;
+  const targetConfigured = viewerConfig?.targets?.[configKey(target)] ?? true;
+  // feature/abutment-qc's options: Gingival Depth, tips, anterior lingual (PIPELINE_TARGETS).
+  const finish = Boolean(site.abutmentFinish);
   // A crown or a PEEK abut takes the AI margin or a custom one; a site with no abutment has no
   // finish line for the margin model to find.
   const marginMode = product === 'crown' ? marginSource : 'custom';
   const spec = product === 'peek' ? peekSpec : product === 'stump' ? stumpSpec : null;
   const setSpec = product === 'peek' ? setPeekSpec : setStumpSpec;
+  const depthToSend = finish && spec ? sentDepth(spec) : null;
 
   // The crown service's options apply wherever a crown is built: the crown, the PEEK abut's shell,
   // and the crown a cutback stump is cut back from. mode=stump refuses contralateral.
@@ -462,8 +468,8 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
         mode,
         marginPts: ring ? formatMarginPts(ring, fdi) : null,
         singleArch,
-        noAbutment: forProduct === 'peek' ? noAbutmentOption(peekSpec) : null,
-        stump: forProduct === 'stump' ? stumpOption(stumpSpec) : null,
+        noAbutment: forProduct === 'peek' ? noAbutmentOption(peekSpec, { finish }) : null,
+        stump: forProduct === 'stump' ? stumpOption(stumpSpec, { finish }) : null,
         contralateral: useContralateral,
         // A margin prediction builds no crown, so none of these is sent with it.
         crownModel: !predicting && model ? crownModel : null,
@@ -491,12 +497,17 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
         else CaseScene.clearReferenceRing();
         if (job.virtualPrep) await CaseScene.setStump(job.virtualPrep, job.virtualPrepName);
       }
+      // Gingival Depth: the margin the stump and the crown's rim now stand on, below the gingiva.
+      if (job.marginSunkOriginal?.length > 2) CaseScene.setReferenceRing(job.prepJaw, job.marginSunkOriginal);
       setResult(job);
 
       // The part built in this browser from the job: the PEEK lower part from the shell, the
       // custom abutment from the stump (standing on the stump's insertion axis).
       const buildInput = {
         marginOriginal: job.marginOriginal,
+        // With Gingival Depth the lower part starts from the sunk margin; the implant is still
+        // placed from the gingiva the scan was cut along.
+        loftOriginal: job.marginSunkOriginal,
         rotation: job.rotation,
         fdi: Number(fdi),
         prepPositions: CaseScene.meshes[job.prepJaw].geometry.getAttribute('position').array,
@@ -528,7 +539,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
 
   const targetOptions = Object.entries(PIPELINE_TARGETS).filter(([, entry]) => !entry.panel).map(([key, entry]) => ({
     value: key,
-    disabled: viewerConfig ? !viewerConfig.targets?.[key] : false,
+    disabled: viewerConfig ? !viewerConfig.targets?.[configKey(key)] : false,
     label: <div className='target-option'>
       <span>{entry.label}</span>
       {entry.singleArch && <Tag color='orange' bordered={false}>單顎</Tag>}
@@ -564,6 +575,8 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
     shownAxis={shownAxis}
     onCaptureView={captureView}
     onLookAlong={lookAlong}
+    finish={finish}
+    anterior={anterior}
   />;
 
   const stumpKind = product === 'stump'
@@ -677,6 +690,8 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
           <Tag color='gold'>{stumpKind}</Tag>
         </>}
         {axisSpec && axisSpec.axisMode !== 'natural' && <Tag color='purple'>插入方向：{AXIS_SOURCE[axisSpec.axisMode]}</Tag>}
+        {depthToSend && <Tag color='cyan'>齦下 {depthLabel(depthToSend)} mm</Tag>}
+        {finish && <Tag color='volcano'>測試版 pipeline</Tag>}
         {hasPrep && <Tag color={singleArch ? 'orange' : 'blue'}>{singleArch ? '單顎' : '上下顎'}</Tag>}
         {useContralateral && <Tag color='purple'>參考對側牙</Tag>}
         {useOcclusalDetail && <Tag color='cyan'>咬合面細節</Tag>}

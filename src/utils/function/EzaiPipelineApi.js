@@ -191,6 +191,32 @@ const PIPELINE_TARGETS = {
   // endpoint (mode=stump, stump_shape); both boxes' production pipelines took it
   // (ezai-pipeline f01a7a7). Since 2026-11-18 crowns, PEEK abut and stumps are one tab (牙冠設計)
   // with one choice of target.
+  //
+  // TEMPORARY (2026-11-25): the custom abutment as QC asked, ezai-pipeline main 6db64f4 +
+  // feature/abutment-qc on the Chiayi box (ezai2 /pipeline/abutment-qc/, a test container calling
+  // that box's production jaw, margin and crown). `abutmentFinish: true` marks it: gingival_depth_*
+  // (mode=stump and no_abutment), stump_tip_radius_mm, stump_lingual and lingual_crown_min_mm
+  // (mode=stump, library and cutback), and mode=stump's library stump grown to 1.5 mm off the
+  // antagonist rather than its natural height. Reached through the '/api/pipeline-rtx5090' proxy,
+  // whose rewrite turns '/api/pipeline-rtx5090/abutment-qc/…' into '/pipeline/abutment-qc/…' -- so
+  // no new proxy key and no restart of Vite -- and `configuredAs` reads that proxy's entry in
+  // /api/viewer-config. Last in this list, so targetWith never picks it for an option a production
+  // target has. Remove it when the endpoint comes down.
+  rtx5090_abutqc: {
+    base: '/api/pipeline-rtx5090/abutment-qc',
+    label: '5090 · 支台齒 QC 測試',
+    hint: '嘉義 · 測試版：齦下、高度、尖端、前牙舌側',
+    remote: true,
+    configuredAs: 'rtx5090',
+    singleArch: true,
+    formats: TRI_FORMATS,
+    noAbutment: true,
+    contralateral: true,
+    crownModels: ['heygears'],
+    occlusalDetail: true,
+    libraryStump: true,
+    abutmentFinish: true,
+  },
 };
 
 /** FDI x1-x3: the teeth the contralateral option is for. */
@@ -358,6 +384,9 @@ const STAGE_LABELS = {
   stump: '長出支台齒',
   crown: '牙冠',
   cutback: '牙冠往內縮（cutback）',
+  // feature/abutment-qc (2026-11-25), the 「支台齒 QC 測試」 target only so far
+  finish: '修整支台齒（前牙舌側、尖端）',
+  gingival_depth: 'margin 往齦下',
   packaging: '打包',
 };
 
@@ -380,6 +409,8 @@ const TIMING_LABELS = [
   ['stump_ms', '長出支台齒'],
   ['crown_ms', '牙冠推論'],
   ['cutback_ms', '牙冠往內縮（cutback）'],
+  ['finish_ms', '修整支台齒（前牙舌側、尖端）'],
+  ['sink_ms', 'margin 往齦下'],
   ['packaging_ms', '打包與回原座標'],
 ];
 
@@ -478,6 +509,9 @@ const readJobArchive = async (archiveData, {
     prepJaw,
     marginOriginal,
     marginMeta,
+    // gingival_depth_* (feature/abutment-qc): the margin the stump's shoulder and the crown's rim
+    // stand on, below the gingiva the scan was cut along (marginOriginal). Uploaded frame.
+    marginSunkOriginal: marginMeta?.sunk?.points_original_mm ?? null,
     manifest,
     timings: pipelineTimings(job ? job.timings_ms : manifest.timings_ms),
     // Through the dispatcher: from the job's creation to its result in S3 (its queue, a cloud
@@ -578,6 +612,13 @@ const runViaDispatcher = async ({ site, form, query, sent, fdi, onStage, timeout
   return { jobId, view, archiveData, uploadSeconds };
 };
 
+/** gingival_depth_* (a target flagged `abutmentFinish`): all four sides, or none. */
+const GINGIVAL_SIDES = ['buccal', 'lingual', 'mesial', 'distal'];
+const appendGingivalDepth = (form, depth) => {
+  if (!depth) return;
+  for (const side of GINGIVAL_SIDES) form.append(`gingival_depth_${side}_mm`, String(depth[side] ?? 0));
+};
+
 /**
  * Submit a case, wait for the job, and return what came back.
  *
@@ -635,6 +676,13 @@ const runViaDispatcher = async ({ site, form, query, sent, fdi, onStage, timeout
  * `occlusalDetail` (premolars and molars, a target flagged `occlusalDetail`) sends
  * occlusal_detail=1, also in the query string: the crown service deepens the occlusal grooves
  * after decoding, downward only (occlusalDetailOutcome reads what it did from the manifest).
+ *
+ * A target flagged `abutmentFinish` (feature/abutment-qc) also takes, in the form:
+ * `stump.gingivalDepth` / `noAbutment.gingivalDepth` ({ buccal, lingual, mesial, distal }, mm,
+ * -3 to 0, all four or null) -- the margin sunk below the gingiva along the insertion axis, the
+ * result's `marginSunkOriginal`; and for mode=stump `stump.tipRadiusMm` (0-1), `stump.lingual`
+ * ('straight' | 'as_built') and `stump.lingualCrownMinMm` (0.3-1.5), each null for the service's
+ * own (0.5, straight, 0.6).
  */
 const runPipelineJob = async ({
   upperStl,
@@ -690,6 +738,9 @@ const runPipelineJob = async ({
     throw new Error(`${site.label} 沒有「${CROWN_MODELS[crownModel]?.label ?? crownModel}」牙冠模型`);
   }
   if (occlusalDetail && !site.occlusalDetail) throw new Error(`${site.label} 不支援「咬合面細節」`);
+  const finishAsked = Boolean(noAbutment?.gingivalDepth || stump?.gingivalDepth
+    || stump?.tipRadiusMm != null || stump?.lingual || stump?.lingualCrownMinMm != null);
+  if (finishAsked && !site.abutmentFinish) throw new Error(`${site.label} 還沒有齦下深度與支台齒修整`);
   // Each scan goes out under its REAL extension, because that is all the service reads the
   // format from: until 2026-09-18 this sent everything as <jaw>.stl, so a PLY uploaded here
   // was parsed as STL and the job died at its first stage.
@@ -743,6 +794,7 @@ const runPipelineJob = async ({
       if (noAbutment.cutbackJunctionMm != null) form.append('cutback_junction_mm', String(noAbutment.cutbackJunctionMm));
       if (noAbutment.cutbackBlendMm != null) form.append('cutback_blend_mm', String(noAbutment.cutbackBlendMm));
     }
+    appendGingivalDepth(form, noAbutment.gingivalDepth);
   }
   if (mode === PIPELINE_MODES.stump && stump) {
     if (stump.heightMm != null) form.append('stump_height_mm', String(stump.heightMm));
@@ -757,6 +809,10 @@ const runPipelineJob = async ({
       if (stump.cutbackJunctionMm != null) form.append('cutback_junction_mm', String(stump.cutbackJunctionMm));
       if (stump.cutbackBlendMm != null) form.append('cutback_blend_mm', String(stump.cutbackBlendMm));
     }
+    appendGingivalDepth(form, stump.gingivalDepth);
+    if (stump.tipRadiusMm != null) form.append('stump_tip_radius_mm', String(stump.tipRadiusMm));
+    if (stump.lingual) form.append('stump_lingual', stump.lingual);
+    if (stump.lingualCrownMinMm != null) form.append('lingual_crown_min_mm', String(stump.lingualCrownMinMm));
   }
   if (allToothFdi.trim() && !ringMode) {
     form.append('all_tooth_numbers', allToothFdi.trim());
