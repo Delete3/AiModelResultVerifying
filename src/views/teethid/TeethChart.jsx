@@ -89,18 +89,21 @@ const TeethChart = ({ final, onChoose, ai, teeth, base, label, unknown, disabled
   </div>;
 };
 
-/** What the colours and frames mean. review: the label-vs-AI frame and unknown positions too. */
-const ChartLegend = ({ review }) => <div className='teethid-legend'>
+/**
+ * What the colours and frames mean. review: the label-vs-AI frame and unknown positions too;
+ * blind: a review case shown without the AI (隨機抽查), so nothing about the AI.
+ */
+const ChartLegend = ({ review, blind }) => <div className='teethid-legend'>
   <span className='teethid-swatch kind-crown' />牙冠
   <span className='teethid-swatch kind-implant' />植體
   <span className='teethid-swatch kind-pontic' />橋體
   <span className='teethid-swatch kind-inlay' />嵌體
   <span className='teethid-swatch kind-veneer' />貼片
-  <span className='teethid-swatch unsure' />AI 不確定
-  {review && <><span className='teethid-swatch disagree' />AI 和標籤不同</>}
+  {!blind && <><span className='teethid-swatch unsure' />AI 不確定</>}
+  {review && !blind && <><span className='teethid-swatch disagree' />AI 和標籤不同</>}
   {review && <><span className='teethid-swatch unknown' />標籤不知道</>}
   <span className='teethid-swatch changed' />{review ? '和標籤不同的答案' : '你改過'}
-  <span>數字＝AI 認為要做的機率（%）</span>
+  {!blind && <span>數字＝AI 認為要做的機率（%）</span>}
 </div>;
 
 export default TeethChart;

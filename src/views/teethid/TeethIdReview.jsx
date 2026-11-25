@@ -18,9 +18,12 @@ const CAT = {
   unsure: { name: 'AI 拿不準', tip: '答錯，而且每個不同的牙位 AI 都只有三到七成把握' },
   train: { name: '訓練集也不同意', tip: '模型訓練時看過這個標籤，還是很有把握地不同意：最可能是標籤錯' },
   control: { name: '對照', tip: 'AI 和標籤一樣，隨機抽的：用來看「沒人會去看的案例」標籤錯得多不多' },
+  random: { name: '隨機抽查', tip: '測試集隨機抽的，不顯示 AI 的答案（看的人才不會被 AI 帶著走）：每顆牙都看，做成乾淨的測試集' },
 };
+// Categories shown without the AI's answer (pick_random.py): a clean test set must not lean on the model it scores.
+const BLIND = new Set(['random']);
 const SPLIT = { train: '訓練集', val: '驗證集', test: '測試集' };
-const SOURCE = { trainingData: 'trainingData', shangjia: '尚佳', 6000: '6000（只知道設計的那顆）' };
+const SOURCE = { trainingData: 'trainingData', shangjia: '尚佳', 6000: '6000（只知道設計的那顆）', GW: 'GW 工單' };
 const VERDICT = { label: '標籤對', ai: 'AI 對', edited: '都不對（照我改的）', unsure: '看不出來' };
 const KEYS = { 1: 'label', 2: 'ai', 3: 'edited', 0: 'unsure' };
 
@@ -29,6 +32,8 @@ const KEYS = { 1: 'label', 2: 'ai', 3: 'edited', 0: 'unsure' };
  * test sets, a few training cases and a random control), one at a time with the scans, the
  * technician's designs (what the label was made from) and the AI's answer, to tell a wrong label
  * from a model error. Verdicts are kept on this box (teethid-api review.jsonl).
+ * 隨機抽查 (BLIND categories, pick_random.py): random test cases shown without the AI's answer, so the
+ * person's answers make a clean test set that does not lean on the model being scored.
  */
 const TeethIdReview = () => {
   const scene = useCaseScene();
@@ -53,6 +58,7 @@ const TeethIdReview = () => {
 
   const caseOf = i => list?.[i] ?? null;
   const c = cur == null ? null : caseOf(cur);
+  const blind = !!c && BLIND.has(c.cat);
   const inFilter = x => filter === 'all' || (filter === 'todo' ? !x.verdict : x.cat === filter);
   const order = (list ?? []).filter(inFilter).map(x => x.i);
   const done = (list ?? []).filter(x => x.verdict).length;
@@ -90,8 +96,8 @@ const TeethIdReview = () => {
       CaseScene.fitView();
       const design = data.files.design.size > 200 ? await loadGeometry(data.files.design) : null;
       TeethIdMarkers.setDesign(design, data.design_points);
-      TeethIdMarkers.set(data.ai.markers, data.ai.pred);
       const row = rows[i];
+      if (!BLIND.has(row.cat)) TeethIdMarkers.set(data.ai.markers, data.ai.pred);
       setFinal({ ...(row.verdict?.final ?? row.label) });
       setNote(row.verdict?.note ?? '');
       setLoaded(data);
@@ -175,7 +181,7 @@ const TeethIdReview = () => {
     if (typing) return;
     if (e.key === 'ArrowRight') step(1);
     else if (e.key === 'ArrowLeft') step(-1);
-    else if (KEYS[e.key] && loaded) send(KEYS[e.key]);
+    else if (KEYS[e.key] && loaded && !(blind && KEYS[e.key] === 'ai')) send(KEYS[e.key]);
     else return;
     e.preventDefault();
   };
@@ -194,14 +200,17 @@ const TeethIdReview = () => {
   ];
   const ai = loaded?.ai.pred ?? {};
   const teeth = loaded ? Object.fromEntries(loaded.ai.teeth.map(t => [String(t.fdi), t])) : null;
-  const offlineDiffers = loaded && c && JSON.stringify(c.ai_offline) !== JSON.stringify(ai);
+  const offlineDiffers = !blind && loaded && c && JSON.stringify(c.ai_offline) !== JSON.stringify(ai);
   const busy = loading || sending;
 
   return <>
-    <p className='panel-note'>
+    {blind ? <p className='panel-note'>
+      隨機抽查：測試集隨機抽的病例，<b>不顯示 AI 的答案</b>，看的人才不會被 AI 帶著走。對照口掃和橘色的技師設計，把齒位圖改成你認為對的
+      （標籤的牙位、產品對不對？口掃上還有沒有別的修磨過、該做的牙？）。標籤對按 1，有改按 3，看不出來按 0。結果只存在台中 101。
+    </p> : <p className='panel-note'>
       AI 判讀困難的案例，從模型的驗證集、測試集挑出（另有少數訓練集，以及隨機抽的對照）。橘色半透明是技師的設計（標籤就是從這裡來的），
       實心標籤是 AI 的答案。判斷標籤對還是 AI 對；兩個都不對就點格子改，再按「照我改的」。結果只存在台中 101。
-    </p>
+    </p>}
 
     <section className='panel-section'>
       <div className='section-title'>
@@ -240,17 +249,18 @@ const TeethIdReview = () => {
       <TeethChart
         final={final}
         onChoose={choose}
-        ai={ai}
-        teeth={teeth}
+        ai={blind ? {} : ai}
+        teeth={blind ? null : teeth}
         base={c?.label}
         label={c?.label ?? {}}
         unknown={c?.unknown}
         disabled={!loaded || busy}
       />
-      <ChartLegend review />
+      <ChartLegend review blind={blind} />
       {c && <div className='teethid-summary'>
         <div><b>標籤（技師的設計）：</b>{listOf(c.label)}{c.unknown?.length ? '（其他牙位不知道）' : ''}</div>
-        <div><b>AI：</b>{loaded ? listOf(ai) : '…'}{loaded && <Tag className='teethid-conf'>整組信心 {Math.round(loaded.ai.confidence * 100)}%</Tag>}</div>
+        {blind ? <div><b>AI：</b>抽查時不顯示</div>
+          : <div><b>AI：</b>{loaded ? listOf(ai) : '…'}{loaded && <Tag className='teethid-conf'>整組信心 {Math.round(loaded.ai.confidence * 100)}%</Tag>}</div>}
         <div><b>你的答案：</b>{listOf(final)}</div>
         <Input.TextArea
           className='teethid-note'
@@ -262,11 +272,11 @@ const TeethIdReview = () => {
         />
         <div className='button-row teethid-verdicts'>
           <Button type='primary' disabled={!loaded || busy} onClick={() => send('label')}>1 標籤對</Button>
-          <Button type='primary' disabled={!loaded || busy} onClick={() => send('ai')}>2 AI 對</Button>
+          {!blind && <Button type='primary' disabled={!loaded || busy} onClick={() => send('ai')}>2 AI 對</Button>}
           <Button disabled={!loaded || busy} onClick={() => send('edited')}>3 照我改的</Button>
           <Button disabled={!loaded || busy} onClick={() => send('unsure')}>0 看不出來</Button>
         </div>
-        <div className='panel-note'>鍵盤：1／2／3／0 送出並跳到下一個還沒看的，← → 換案例。</div>
+        <div className='panel-note'>鍵盤：{blind ? '1／3／0' : '1／2／3／0'} 送出並跳到下一個還沒看的，← → 換案例。</div>
       </div>}
       {loaded && <div className='teethid-timing'>
         <Tag>載入 {loaded.load_s.toFixed(2)} 秒</Tag>
@@ -279,8 +289,8 @@ const TeethIdReview = () => {
       <Checkbox checked={showDesign} onChange={e => { setShowDesign(e.target.checked); TeethIdMarkers.setShowDesign(e.target.checked); }}>
         技師的設計（橘色半透明，白底標籤是它的齒位）
       </Checkbox>
-      <Checkbox checked={showAi} onChange={e => { setShowAi(e.target.checked); TeethIdMarkers.setShow(e.target.checked); }}>
-        AI 的答案（實心標籤，位置約略）
+      <Checkbox checked={showAi} disabled={blind} onChange={e => { setShowAi(e.target.checked); TeethIdMarkers.setShow(e.target.checked); }}>
+        AI 的答案（實心標籤，位置約略{blind ? '；抽查時不顯示' : ''}）
       </Checkbox>
     </section>
   </>;
