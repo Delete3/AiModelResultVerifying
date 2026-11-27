@@ -9,6 +9,24 @@ const formatScale = scale => (Array.isArray(scale) && scale.length === 3
 
 const SIDE_NAME = { buccal: '頰', lingual: '舌', mesial: '近心', distal: '遠心' };
 
+// Why the stump grown inside the crown stopped where it did (stump.in_crown.limit, comma-separated).
+const LIMIT_NAME = {
+  crown_top: '到了牙冠頂端下的目標', max: '8 mm 上限', thin: '再高唇舌厚度會小於 1.0 mm', walls: '側壁離牙冠太近',
+  folds: '會翻面', undercut: '會有倒凹', table: '咬合面離牙冠太近', caller: '指定高度',
+};
+
+/** feature/abutment-qc 2026-11-27: the stump built again inside the crown (stump.in_crown). */
+const inCrownLine = record => {
+  const ic = record.in_crown;
+  if (!ic) return '';
+  const limit = String(ic.limit ?? '').split(',').filter(Boolean).map(k => LIMIT_NAME[k] ?? k).join('、') || '—';
+  if (ic.result !== 'grown') return `在牙冠裡長：沒長，維持 ${ic.height_before_mm} mm（${limit}）`;
+  const tilt = ic.tilt?.tilt_deg ? ` · 插入方向往牙冠傾 ${ic.tilt.tilt_deg}°（離咬合方向 ${ic.tilt.axis_from_occlusal_deg}°）` : '';
+  return `在牙冠裡長：${ic.height_before_mm} → ${ic.height_mm} mm（停下：${limit}）${tilt}\n`
+    + `  牙冠頂端留 ${ic.top_room_mm} mm · 側壁最薄 ${ic.wall_mm} mm（收窄 ${(ic.narrowed_mm ?? []).join(' / ')} mm，`
+    + `再修 ${ic.residual_move_mm} mm）· 離對咬 ${ic.antagonist_gap_mm ?? '—'} mm · ${Math.round(ic.ms ?? 0)} ms`;
+};
+
 /** feature/abutment-qc: the tips and the anterior lingual (stump.finish), and Gingival Depth. */
 const finishLines = record => {
   const tips = record.finish?.tips;
@@ -47,10 +65,12 @@ const StumpRecord = ({ record }) => {
     ...finishLines(record),
   ] : [
     `牙位群組 ${record.group}（${record.group_source}）· 資料庫 ${record.cap}`,
-    `高度 ${record.height_mm} mm（自然 ${record.natural_height_mm} mm`
+    `高度 ${record.height_mm} mm（${record.in_crown?.result === 'grown' ? `第一次長 ${record.height_before_crown_mm} mm：` : ''}自然 ${record.natural_height_mm} mm`
       + `${record.height_policy === 'antagonist' ? ` · 長到對咬：鄰牙限制 ${record.neighbour_limit_above_ring_mm ?? '—'} mm · 上限 ${record.height_cap_mm ?? '—'} mm` : ''}`
-      + `）· 肩台 ${record.shoulder_mm} mm · 離對咬 ${record.antagonist_gap_mm ?? '—'} mm（要求 ${record.clearance_mm}）`,
-    `插入方向 ${record.axis_source === 'caller' ? '指定' : '自然傾斜'}，離咬合方向 ${record.axis_from_occlusal_deg}° · 原座標 [${formatAxis(record.insertion_axis_original ?? [])}]`,
+      + `）· 肩台 ${record.shoulder_mm} mm · 離對咬 ${record.antagonist_gap_mm ?? '—'} mm`
+      + `${record.in_crown?.result === 'grown' ? '（在牙冠裡長之後）' : `（要求 ${record.clearance_mm}）`}`,
+    inCrownLine(record),
+    `插入方向 ${record.axis_source === 'caller' ? '指定' : record.axis_source === 'crown' ? '往牙冠傾斜' : '自然傾斜'}，離咬合方向 ${record.axis_from_occlusal_deg}° · 原座標 [${formatAxis(record.insertion_axis_original ?? [])}]`,
     `cap 縮放 ${record.cap_scale?.join(' / ')} · margin 環 ${record.ring_md_bl_mm?.join(' × ')} mm（近遠心 × 頰舌）`,
     `洞口 ${record.hole_edge_vertices} 點，吸附到 margin ${record.hole_snapped?.moved} 點（最多 ${record.hole_snapped?.max_move_mm} mm）· 沒縫合的邊 ${record.open_margin_edges}`,
     ...finishLines(record),

@@ -22,18 +22,24 @@ const MODE_LABEL = {
   stump: '自訂 margin → 資料庫支台齒',
 };
 
-// grown: mode=stump's library stump grown to the neighbours' level (feature/abutment-qc).
-const HEIGHT_SOURCE = { natural: '自然高度', caller: '指定高度', grown: '長到鄰牙高度' };
+// grown: mode=stump's library stump grown to the neighbours' level (feature/abutment-qc); crown:
+// built again inside the crown (2026-11-27).
+const HEIGHT_SOURCE = { natural: '自然高度', caller: '指定高度', grown: '長到鄰牙高度', crown: '在牙冠裡長' };
+const AXIS_TAG = { caller: '插入方向：指定', crown: '插入方向：往牙冠傾斜' };
 /** A library stump's record (manifest stump / no_abutment), as tags. */
 const libraryStumpTags = record => <>
   <Tag color='gold'>
     資料庫支台齒 {Number(record.height_mm).toFixed(1)} mm（{HEIGHT_SOURCE[record.height_source.split('+')[0]] ?? record.height_source}
     {record.height_source.includes('clearance') ? '，為對咬降低' : ''}）
   </Tag>
-  {record.antagonist_gap_mm != null && <Tag color={record.antagonist_gap_mm < record.clearance_mm - 0.05 ? 'red' : 'default'}>
+  {record.antagonist_gap_mm != null && <Tag color={record.antagonist_gap_mm < (record.in_crown?.result === 'grown'
+    ? record.in_crown.wall_mm : record.clearance_mm) - 0.05 ? 'red' : 'default'}>
     離對咬 {Number(record.antagonist_gap_mm).toFixed(2)} mm
   </Tag>}
-  <Tag>{record.axis_source === 'caller' ? '插入方向：指定' : '插入方向：自然傾斜'} {Number(record.axis_from_occlusal_deg).toFixed(1)}°</Tag>
+  <Tag>{AXIS_TAG[record.axis_source] ?? '插入方向：自然傾斜'} {Number(record.axis_from_occlusal_deg).toFixed(1)}°</Tag>
+  {record.in_crown && record.in_crown.result !== 'grown' && <Tag>
+    沒在牙冠裡重長，維持 {Number(record.in_crown.height_before_mm).toFixed(1)} mm（見紀錄）
+  </Tag>}
   <Tag>{record.cap}</Tag>
   {record.open_margin_edges > 0 && <Tag color='red'>margin 有 {record.open_margin_edges} 條邊沒縫合</Tag>}
   {record.cutback_failed && <Tag color='red'>cutback 沒成功，回傳的是資料庫支台齒（原因見警告）</Tag>}

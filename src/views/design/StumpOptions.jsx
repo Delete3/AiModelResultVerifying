@@ -2,6 +2,7 @@
 import { Button, InputNumber, Radio, Tooltip } from 'antd';
 
 import {
+  CROWN_TOP_RANGE, CROWN_WALL_RANGE, DEFAULT_CROWN_TOP, DEFAULT_CROWN_WALL, HEIGHT_REFS, LEAN_MODES,
   CLEARANCE_RANGE, CUTBACK_RANGE, CUTBACK_STYLES, DEFAULT_CLEARANCE, DEFAULT_CUTBACK, DEFAULT_LINGUAL_MIN, DEFAULT_OCCLUSAL,
   DEFAULT_SHOULDER, DEFAULT_TIP_RADIUS, DEPTH_RANGE, GINGIVAL_SIDES, HEIGHT, LINGUAL_MIN_RANGE, LINGUAL_STYLES, NO_DEPTH,
   OCCLUSAL_RANGE, SHAPE_LABEL, SHOULDER_RANGE, TIP_RADIUS_RANGE, defaultClearance, family, isLibrary, withShape,
@@ -41,6 +42,8 @@ const StumpOptions = ({
   // mode=stump's library stump on a `finish` target grows to the antagonist.
   const grow = finish && product === 'stump' && spec.shape === 'library';
   const clearanceDefault = defaultClearance(spec, finish && product === 'stump');
+  // ... and then (2026-11-27) is built again inside the crown, unless 長到對咬 is chosen.
+  const inCrown = grow && (spec.heightRef ?? 'crown') === 'crown';
   const depthSet = Object.values(spec.depth).some(v => Number(v) !== 0);
 
   return <>
@@ -64,12 +67,19 @@ const StumpOptions = ({
         label: <Tooltip title={STYLE_TIP[value]}>{label}</Tooltip>,
       }))}
     />}
+    {grow && <Radio.Group
+      className='option-radios'
+      value={spec.heightRef ?? 'crown'}
+      onChange={e => set({ heightRef: e.target.value })}
+      disabled={disabled}
+      options={HEIGHT_REFS.map(({ value, label }) => ({ value, label: `高度依據：${label}` }))}
+    />}
     {!cutback && <Radio.Group
       className='option-radios'
       value={spec.heightMode}
       onChange={e => set({ heightMode: e.target.value })}
       disabled={disabled}
-      options={[{ label: grow ? '自動高度（長到對咬）' : library ? '自然高度' : '自動高度', value: 'auto' }, { label: '指定高度', value: 'manual' }]}
+      options={[{ label: inCrown ? '自動高度（牙冠頂端下）' : grow ? '自動高度（長到對咬）' : library ? '自然高度' : '自動高度', value: 'auto' }, { label: '指定高度', value: 'manual' }]}
     />}
     <div className='field-row'>
       {spec.heightMode === 'manual' && !cutback && <label>
@@ -97,11 +107,29 @@ const StumpOptions = ({
         <InputNumber min={CLEARANCE_RANGE[0]} max={CLEARANCE_RANGE[1]} step={0.1} value={spec.clearance ?? clearanceDefault}
           onChange={v => set({ clearance: v ?? null })} disabled={disabled} />
       </label>}
+      {inCrown && <label>
+        牙冠頂端留（mm）
+        <InputNumber min={CROWN_TOP_RANGE[0]} max={CROWN_TOP_RANGE[1]} step={0.1} value={spec.crownTop ?? DEFAULT_CROWN_TOP}
+          onChange={v => set({ crownTop: v ?? DEFAULT_CROWN_TOP })} disabled={disabled} />
+      </label>}
+      {inCrown && <label>
+        牙冠側壁最薄（mm）
+        <InputNumber min={CROWN_WALL_RANGE[0]} max={CROWN_WALL_RANGE[1]} step={0.1} value={spec.crownWall ?? DEFAULT_CROWN_WALL}
+          onChange={v => set({ crownWall: v ?? DEFAULT_CROWN_WALL })} disabled={disabled} />
+      </label>}
     </div>
+    {inCrown && spec.axisMode === 'natural' && <Radio.Group
+      className='option-radios'
+      value={spec.lean ?? 'auto'}
+      onChange={e => set({ lean: e.target.value })}
+      disabled={disabled}
+      options={LEAN_MODES.map(({ value, label }) => ({ value, label: `跟著牙冠傾斜：${label}` }))}
+    />}
     <p className='panel-note'>
       {spec.shape === 'virtual' && <>自動高度：牙齦到對咬的距離減 1.5 mm（1.5–4.0 mm）。牙齦到對咬不到 3 mm 時放不下牙冠，結果會標示。</>}
       {spec.shape === 'library' && !grow && <>自然高度＝同牙位真實支台齒的中位數；對咬太近時自動降低（不低於 2 mm），結果會標示。高度從 margin 平均高度量到頂端。</>}
-      {grow && <>自動高度：先長到鄰牙高度減 1.5 mm（前牙減 3 mm，最高 8 mm），再壓到離對咬 {spec.clearance ?? clearanceDefault} mm；不低於 2 mm。指定高度：照指定做，離對咬不到這個距離時結果會警告。高度從 margin 平均高度量到頂端。</>}
+      {grow && !inCrown && <>自動高度：先長到鄰牙高度減 1.5 mm（前牙減 3 mm，最高 8 mm），再壓到離對咬 {spec.clearance ?? clearanceDefault} mm；不低於 2 mm。指定高度：照指定做，離對咬不到這個距離時結果會警告。高度從 margin 平均高度量到頂端。</>}
+      {inCrown && <>在牙冠裡長：先照舊長到離對咬 {spec.clearance ?? clearanceDefault} mm、在上面生成牙冠，再把支台齒在牙冠裡重長，頂端在牙冠外壁頂端下「牙冠頂端留」、側壁離牙冠外壁至少「牙冠側壁最薄」（後牙的咬合面也要留這麼多）；前牙的插入方向往牙冠的方向傾（最多 25°，離咬合方向最多 40°），沒有倒凹。牙冠裡沒有空間再長時維持原高度，紀錄會寫原因。指定高度：在牙冠裡長到指定高度。插入方向用指定或目前視角時不傾斜。</>}
       {cutback && (product === 'peek'
         ? <>牙冠照樣長在資料庫支台齒上（外壁和選「資料庫支台齒」相同），回傳的支台齒是這顆牙冠往內縮剩下的部分。</>
         : <>先用資料庫支台齒（自然高度、離對咬 {DEFAULT_CLEARANCE} mm）生成牙冠再往內縮；牙冠半透明畫在支台齒外面。</>)}
@@ -137,7 +165,7 @@ const StumpOptions = ({
       </div>}
       {shownAxis && <div className='button-row'>
         <Button size='small' onClick={onLookAlong} disabled={!hasPrep || !hasRing}>從插入方向看</Button>
-        {spec.axisMode === 'natural' && <span className='target-hint'>綠色箭頭：上次結果用的自然傾斜</span>}
+        {spec.axisMode === 'natural' && <span className='target-hint'>綠色箭頭：上次結果用的插入方向（自然傾斜{grow ? '，在牙冠裡長時往牙冠傾斜' : ''}）</span>}
       </div>}
       <p className='panel-note'>插入方向用口掃上傳時的座標（正負都可以）；離咬合方向超過 60° 服務會拒絕，超過 30° 會警告。</p>
     </>}

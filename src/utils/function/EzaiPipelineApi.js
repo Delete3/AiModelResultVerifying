@@ -682,7 +682,9 @@ const appendGingivalDepth = (form, depth) => {
  * -3 to 0, all four or null) -- the margin sunk below the gingiva along the insertion axis, the
  * result's `marginSunkOriginal`; and for mode=stump `stump.tipRadiusMm` (0-1), `stump.lingual`
  * ('straight' | 'as_built') and `stump.lingualCrownMinMm` (0.3-1.5), each null for the service's
- * own (0.5, straight, 0.6).
+ * own (0.5, straight, 0.6). Since 2026-11-27 (bffbc06), the library stump's height from the crown:
+ * `stump.heightRef` ('crown' | 'antagonist'), `stump.crownTopMm` (0.8-3.0), `stump.crownWallMm`
+ * (0.3-1.5), `stump.lean` (true | false), each null for the service's own (crown, 1.5, 0.6, auto).
  */
 const runPipelineJob = async ({
   upperStl,
@@ -739,7 +741,8 @@ const runPipelineJob = async ({
   }
   if (occlusalDetail && !site.occlusalDetail) throw new Error(`${site.label} 不支援「咬合面細節」`);
   const finishAsked = Boolean(noAbutment?.gingivalDepth || stump?.gingivalDepth
-    || stump?.tipRadiusMm != null || stump?.lingual || stump?.lingualCrownMinMm != null);
+    || stump?.tipRadiusMm != null || stump?.lingual || stump?.lingualCrownMinMm != null
+    || stump?.heightRef || stump?.crownTopMm != null || stump?.crownWallMm != null || stump?.lean != null);
   if (finishAsked && !site.abutmentFinish) throw new Error(`${site.label} 還沒有齦下深度與支台齒修整`);
   // Each scan goes out under its REAL extension, because that is all the service reads the
   // format from: until 2026-09-18 this sent everything as <jaw>.stl, so a PLY uploaded here
@@ -813,6 +816,10 @@ const runPipelineJob = async ({
     if (stump.tipRadiusMm != null) form.append('stump_tip_radius_mm', String(stump.tipRadiusMm));
     if (stump.lingual) form.append('stump_lingual', stump.lingual);
     if (stump.lingualCrownMinMm != null) form.append('lingual_crown_min_mm', String(stump.lingualCrownMinMm));
+    if (stump.heightRef) form.append('stump_height_ref', stump.heightRef);
+    if (stump.crownTopMm != null) form.append('stump_crown_top_mm', String(stump.crownTopMm));
+    if (stump.crownWallMm != null) form.append('stump_crown_wall_mm', String(stump.crownWallMm));
+    if (stump.lean != null) form.append('stump_lean', stump.lean ? 'true' : 'false');
   }
   if (allToothFdi.trim() && !ringMode) {
     form.append('all_tooth_numbers', allToothFdi.trim());

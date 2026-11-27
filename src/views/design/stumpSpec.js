@@ -14,7 +14,10 @@
 // `finish` (a target flagged `abutmentFinish`: ezai-pipeline feature/abutment-qc, 2026-11-25, the
 // custom abutment as QC asked): Gingival Depth on all shapes and both products; for 「支台齒」 the
 // tip radius and the anterior lingual; and there the library stump grows to GROW_CLEARANCE off the
-// antagonist instead of keeping its natural height (app/abutment_finish.py, app/library_stump.py).
+// antagonist instead of keeping its natural height (app/abutment_finish.py, app/library_stump.py),
+// and since 2026-11-27 (bffbc06) is then built again inside the crown that comes back, an
+// anterior's axis tilted toward the crown's (app/stump_in_crown.py): heightRef 'crown', the
+// service's default with a crown.
 
 const family = shape => (shape === 'virtual' ? 'virtual' : 'library');
 
@@ -55,6 +58,21 @@ const LINGUAL_STYLES = [
 ];
 const LINGUAL_MIN_RANGE = [0.3, 1.5];
 const DEFAULT_LINGUAL_MIN = 0.6;
+// The library stump's height from the crown (stump_height_ref): crown, the default, or antagonist.
+const HEIGHT_REFS = [
+  { value: 'crown', label: '在牙冠裡長（預設）' },
+  { value: 'antagonist', label: '長到對咬（舊）' },
+];
+const CROWN_TOP_RANGE = [0.8, 3.0];
+const DEFAULT_CROWN_TOP = 1.5;
+const CROWN_WALL_RANGE = [0.3, 1.5];
+const DEFAULT_CROWN_WALL = 0.6;
+// stump_lean: left out (auto: anteriors on, posteriors off), true or false.
+const LEAN_MODES = [
+  { value: 'auto', label: '預設（前牙傾、後牙不傾）' },
+  { value: 'on', label: '傾斜' },
+  { value: 'off', label: '不傾斜' },
+];
 
 const SHAPE_LABEL = { virtual: '通用虛擬支台齒', library: '資料庫支台齒', cutback: 'Cutback 支台齒' };
 const AXIS_SOURCE = { natural: '自然傾斜', view: '目前視角', manual: '指定' };
@@ -75,6 +93,10 @@ const initialSpec = shape => ({
   tipRadius: DEFAULT_TIP_RADIUS,
   lingual: 'straight',
   lingualMin: DEFAULT_LINGUAL_MIN,
+  heightRef: 'crown',
+  crownTop: DEFAULT_CROWN_TOP,
+  crownWall: DEFAULT_CROWN_WALL,
+  lean: 'auto',
 });
 
 /** Another shape; between the virtual stump and the library ones, the numbers with other bounds start over. */
@@ -127,6 +149,18 @@ const libraryFields = spec => {
   };
 };
 
+/** The height from the crown (library shape only); each null for the service's own. A sent axis is never tilted. */
+const inCrownFields = spec => {
+  if (spec.shape !== 'library') return {};
+  const crown = (spec.heightRef ?? 'crown') === 'crown';
+  return {
+    heightRef: crown ? null : spec.heightRef,
+    crownTopMm: crown && spec.crownTop !== DEFAULT_CROWN_TOP ? spec.crownTop : null,
+    crownWallMm: crown && spec.crownWall !== DEFAULT_CROWN_WALL ? spec.crownWall : null,
+    lean: crown && spec.lean !== 'auto' && sentAxis(spec) == null ? spec.lean === 'on' : null,
+  };
+};
+
 /** runPipelineJob's `stump` (mode=stump). `finish`: the target is flagged `abutmentFinish`. */
 const stumpOption = (spec, { finish = false } = {}) => {
   const f = libraryFields(spec);
@@ -141,6 +175,7 @@ const stumpOption = (spec, { finish = false } = {}) => {
       tipRadiusMm: spec.tipRadius !== DEFAULT_TIP_RADIUS ? spec.tipRadius : null,
       lingual: spec.lingual !== 'straight' ? spec.lingual : null,
       lingualCrownMinMm: spec.lingual === 'straight' && spec.lingualMin !== DEFAULT_LINGUAL_MIN ? spec.lingualMin : null,
+      ...inCrownFields(spec),
     } : {}),
   };
 };
@@ -168,6 +203,7 @@ const noAbutmentOption = (spec, { finish = false } = {}) => {
 };
 
 export {
+  CROWN_TOP_RANGE, CROWN_WALL_RANGE, DEFAULT_CROWN_TOP, DEFAULT_CROWN_WALL, HEIGHT_REFS, LEAN_MODES,
   AXIS_SOURCE, CLEARANCE_RANGE, CUTBACK_RANGE, CUTBACK_STYLES, DEFAULT_CLEARANCE, DEFAULT_CUTBACK, DEFAULT_LINGUAL_MIN,
   DEFAULT_OCCLUSAL, DEFAULT_SHOULDER, DEFAULT_TIP_RADIUS, DEPTH_RANGE, GINGIVAL_SIDES, GROW_CLEARANCE, HEIGHT,
   LINGUAL_MIN_RANGE, LINGUAL_STYLES, NO_DEPTH, OCCLUSAL_RANGE, SHAPE_LABEL, SHOULDER_RANGE, STYLE_NAME, TIP_RADIUS_RANGE,
