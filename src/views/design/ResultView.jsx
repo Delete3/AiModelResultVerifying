@@ -37,6 +37,12 @@ const libraryStumpTags = record => <>
     離對咬 {Number(record.antagonist_gap_mm).toFixed(2)} mm
   </Tag>}
   <Tag>{AXIS_TAG[record.axis_source] ?? '插入方向：自然傾斜'} {Number(record.axis_from_occlusal_deg).toFixed(1)}°</Tag>
+  {record.in_crown?.result === 'grown' && record.in_crown.turn?.twist_deg ? <Tag>
+    切端轉 {Number(record.in_crown.turn.twist_deg).toFixed(1)}°（對齊牙冠）
+  </Tag> : null}
+  {!record.in_crown && record.mesial?.source === 'contacts' && <Tag>
+    近遠心：鄰牙接觸點（比齒弓轉 {Number(record.mesial.turn_deg).toFixed(1)}°）
+  </Tag>}
   {record.in_crown && record.in_crown.result !== 'grown' && <Tag>
     沒在牙冠裡重長，維持 {Number(record.in_crown.height_before_mm).toFixed(1)} mm（見紀錄）
   </Tag>}

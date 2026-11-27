@@ -742,7 +742,8 @@ const runPipelineJob = async ({
   if (occlusalDetail && !site.occlusalDetail) throw new Error(`${site.label} 不支援「咬合面細節」`);
   const finishAsked = Boolean(noAbutment?.gingivalDepth || stump?.gingivalDepth
     || stump?.tipRadiusMm != null || stump?.lingual || stump?.lingualCrownMinMm != null
-    || stump?.heightRef || stump?.crownTopMm != null || stump?.crownWallMm != null || stump?.lean != null);
+    || stump?.heightRef || stump?.crownTopMm != null || stump?.crownWallMm != null || stump?.lean != null
+    || stump?.twist != null || stump?.mesial);
   if (finishAsked && !site.abutmentFinish) throw new Error(`${site.label} 還沒有齦下深度與支台齒修整`);
   // Each scan goes out under its REAL extension, because that is all the service reads the
   // format from: until 2026-09-18 this sent everything as <jaw>.stl, so a PLY uploaded here
@@ -820,6 +821,11 @@ const runPipelineJob = async ({
     if (stump.crownTopMm != null) form.append('stump_crown_top_mm', String(stump.crownTopMm));
     if (stump.crownWallMm != null) form.append('stump_crown_wall_mm', String(stump.crownWallMm));
     if (stump.lean != null) form.append('stump_lean', stump.lean ? 'true' : 'false');
+    if (stump.twist != null) form.append('stump_twist', stump.twist ? 'true' : 'false');
+    if (stump.mesial) form.append('stump_mesial', stump.mesial);
+    // The stump alone (outputs=stump, every mode=stump deployment since 2026-11-18); left out,
+    // the service returns the stump and the crown's outer wall over it.
+    if (stump.outputs) form.append('outputs', stump.outputs);
   }
   if (allToothFdi.trim() && !ringMode) {
     form.append('all_tooth_numbers', allToothFdi.trim());

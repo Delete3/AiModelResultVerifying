@@ -3,6 +3,7 @@ import { Button, InputNumber, Radio, Tooltip } from 'antd';
 
 import {
   CROWN_TOP_RANGE, CROWN_WALL_RANGE, DEFAULT_CROWN_TOP, DEFAULT_CROWN_WALL, HEIGHT_REFS, LEAN_MODES,
+  MESIAL_MODES, OUTPUT_MODES, TWIST_MODES, isAlone,
   CLEARANCE_RANGE, CUTBACK_RANGE, CUTBACK_STYLES, DEFAULT_CLEARANCE, DEFAULT_CUTBACK, DEFAULT_LINGUAL_MIN, DEFAULT_OCCLUSAL,
   DEFAULT_SHOULDER, DEFAULT_TIP_RADIUS, DEPTH_RANGE, GINGIVAL_SIDES, HEIGHT, LINGUAL_MIN_RANGE, LINGUAL_STYLES, NO_DEPTH,
   OCCLUSAL_RANGE, SHAPE_LABEL, SHOULDER_RANGE, TIP_RADIUS_RANGE, defaultClearance, family, isLibrary, withShape,
@@ -42,8 +43,10 @@ const StumpOptions = ({
   // mode=stump's library stump on a `finish` target grows to the antagonist.
   const grow = finish && product === 'stump' && spec.shape === 'library';
   const clearanceDefault = defaultClearance(spec, finish && product === 'stump');
-  // ... and then (2026-11-27) is built again inside the crown, unless 長到對咬 is chosen.
-  const inCrown = grow && (spec.heightRef ?? 'crown') === 'crown';
+  // 「只有支台齒」: outputs=stump, no crown (library shape, any target).
+  const alone = product === 'stump' && isAlone(spec);
+  // ... and then (2026-11-27) is built again inside the crown, unless 長到對咬 or the stump alone is chosen.
+  const inCrown = grow && !alone && (spec.heightRef ?? 'crown') === 'crown';
   const depthSet = Object.values(spec.depth).some(v => Number(v) !== 0);
 
   return <>
@@ -67,7 +70,14 @@ const StumpOptions = ({
         label: <Tooltip title={STYLE_TIP[value]}>{label}</Tooltip>,
       }))}
     />}
-    {grow && <Radio.Group
+    {product === 'stump' && spec.shape === 'library' && <Radio.Group
+      className='option-radios'
+      value={spec.output ?? 'crown'}
+      onChange={e => set({ output: e.target.value })}
+      disabled={disabled}
+      options={OUTPUT_MODES.map(({ value, label }) => ({ value, label: `輸出：${label}` }))}
+    />}
+    {grow && !alone && <Radio.Group
       className='option-radios'
       value={spec.heightRef ?? 'crown'}
       onChange={e => set({ heightRef: e.target.value })}
@@ -125,11 +135,27 @@ const StumpOptions = ({
       disabled={disabled}
       options={LEAN_MODES.map(({ value, label }) => ({ value, label: `跟著牙冠傾斜：${label}` }))}
     />}
+    {inCrown && <Radio.Group
+      className='option-radios'
+      value={spec.twist ?? 'auto'}
+      onChange={e => set({ twist: e.target.value })}
+      disabled={disabled}
+      options={TWIST_MODES.map(({ value, label }) => ({ value, label: `跟著牙冠轉切端：${label}` }))}
+    />}
+    {grow && <Radio.Group
+      className='option-radios'
+      value={spec.mesial ?? 'auto'}
+      onChange={e => set({ mesial: e.target.value })}
+      disabled={disabled}
+      options={MESIAL_MODES.map(({ value, label }) => ({ value, label: `近遠心方向：${label}` }))}
+    />}
     <p className='panel-note'>
       {spec.shape === 'virtual' && <>自動高度：牙齦到對咬的距離減 1.5 mm（1.5–4.0 mm）。牙齦到對咬不到 3 mm 時放不下牙冠，結果會標示。</>}
       {spec.shape === 'library' && !grow && <>自然高度＝同牙位真實支台齒的中位數；對咬太近時自動降低（不低於 2 mm），結果會標示。高度從 margin 平均高度量到頂端。</>}
       {grow && !inCrown && <>自動高度：先長到鄰牙高度減 1.5 mm（前牙減 3 mm，最高 8 mm），再壓到離對咬 {spec.clearance ?? clearanceDefault} mm；不低於 2 mm。指定高度：照指定做，離對咬不到這個距離時結果會警告。高度從 margin 平均高度量到頂端。</>}
-      {inCrown && <>在牙冠裡長：先照舊長到離對咬 {spec.clearance ?? clearanceDefault} mm、在上面生成牙冠，再把支台齒在牙冠裡重長，頂端在牙冠外壁頂端下「牙冠頂端留」、側壁離牙冠外壁至少「牙冠側壁最薄」（後牙的咬合面也要留這麼多）；前牙的插入方向往牙冠的方向傾（最多 25°，離咬合方向最多 40°），沒有倒凹。牙冠裡沒有空間再長時維持原高度，紀錄會寫原因。指定高度：在牙冠裡長到指定高度。插入方向用指定或目前視角時不傾斜。</>}
+      {inCrown && <>在牙冠裡長：先照舊長到離對咬 {spec.clearance ?? clearanceDefault} mm、在上面生成牙冠，再把支台齒在牙冠裡重長，頂端在牙冠外壁頂端下「牙冠頂端留」、側壁離牙冠外壁至少「牙冠側壁最薄」（後牙的咬合面也要留這麼多）；前牙的插入方向往牙冠的方向傾（最多 25°，離咬合方向最多 40°），沒有倒凹。牙冠裡沒有空間再長時維持原高度，紀錄會寫原因。指定高度：在牙冠裡長到指定高度。插入方向用指定或目前視角時不傾斜。跟著牙冠轉切端：前牙的支台齒繞插入方向轉，切端和牙冠切端同方向（最多 30°；牙冠頂端不是一條切端時不轉）。</>}
+      {grow && <> 近遠心方向＝支台齒切端的走向（沒有牙冠時就是最後的方向）：鄰牙接觸點連線＝兩顆鄰牙最靠近這顆的點連線（和牙冠服務找鄰接的方法相同）；齒弓方向＝附近 16 mm 齒弓的主方向，側門牙在齒弓轉彎處會偏。</>}
+      {alone && <> 只有支台齒：不生成牙冠外壁，回傳得比較快；{grow ? '支台齒長到對咬（上面的說明）。' : '支台齒用自然高度。'}</>}
       {cutback && (product === 'peek'
         ? <>牙冠照樣長在資料庫支台齒上（外壁和選「資料庫支台齒」相同），回傳的支台齒是這顆牙冠往內縮剩下的部分。</>
         : <>先用資料庫支台齒（自然高度、離對咬 {DEFAULT_CLEARANCE} mm）生成牙冠再往內縮；牙冠半透明畫在支台齒外面。</>)}

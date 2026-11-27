@@ -17,7 +17,9 @@
 // antagonist instead of keeping its natural height (app/abutment_finish.py, app/library_stump.py),
 // and since 2026-11-27 (bffbc06) is then built again inside the crown that comes back, an
 // anterior's axis tilted toward the crown's (app/stump_in_crown.py): heightRef 'crown', the
-// service's default with a crown.
+// service's default with a crown. Since d904e98 an anterior's cap is also turned about its axis to
+// the crown's incisal edge (twist) and, before any crown, an incisor's faces along the neighbours'
+// contacts (mesial). `output` 'alone' sends outputs=stump: the stump with no crown (any target).
 
 const family = shape => (shape === 'virtual' ? 'virtual' : 'library');
 
@@ -74,6 +76,24 @@ const LEAN_MODES = [
   { value: 'off', label: '不傾斜' },
 ];
 
+// outputs: the stump and the crown's outer wall over it (the service's default), or the stump alone.
+const OUTPUT_MODES = [
+  { value: 'crown', label: '支台齒＋牙冠外壁（預設）' },
+  { value: 'alone', label: '只有支台齒' },
+];
+// stump_twist: left out (auto: anteriors on, posteriors off), true or false.
+const TWIST_MODES = [
+  { value: 'auto', label: '預設（前牙轉、後牙不轉）' },
+  { value: 'on', label: '轉' },
+  { value: 'off', label: '不轉' },
+];
+// stump_mesial: left out (auto: incisors contacts, the rest arch), contacts or arch.
+const MESIAL_MODES = [
+  { value: 'auto', label: '預設（門牙用鄰牙接觸點、其他用齒弓）' },
+  { value: 'contacts', label: '鄰牙接觸點連線' },
+  { value: 'arch', label: '齒弓方向（舊）' },
+];
+
 const SHAPE_LABEL = { virtual: '通用虛擬支台齒', library: '資料庫支台齒', cutback: 'Cutback 支台齒' };
 const AXIS_SOURCE = { natural: '自然傾斜', view: '目前視角', manual: '指定' };
 
@@ -97,6 +117,9 @@ const initialSpec = shape => ({
   crownTop: DEFAULT_CROWN_TOP,
   crownWall: DEFAULT_CROWN_WALL,
   lean: 'auto',
+  output: 'crown',
+  twist: 'auto',
+  mesial: 'auto',
 });
 
 /** Another shape; between the virtual stump and the library ones, the numbers with other bounds start over. */
@@ -149,15 +172,25 @@ const libraryFields = spec => {
   };
 };
 
-/** The height from the crown (library shape only); each null for the service's own. A sent axis is never tilted. */
+/** The stump alone: library shape only (a cutback builds its crown either way). */
+const isAlone = spec => spec.shape === 'library' && spec.output === 'alone';
+
+/**
+ * The height from the crown (library shape only); each null for the service's own. A sent axis is
+ * never tilted, but may be turned about (twist). Without a crown (alone) the service grows the
+ * stump to the antagonist and takes none of the crown's options.
+ */
 const inCrownFields = spec => {
   if (spec.shape !== 'library') return {};
-  const crown = (spec.heightRef ?? 'crown') === 'crown';
+  const alone = isAlone(spec);
+  const crown = !alone && (spec.heightRef ?? 'crown') === 'crown';
   return {
-    heightRef: crown ? null : spec.heightRef,
+    heightRef: crown || alone ? null : spec.heightRef,
     crownTopMm: crown && spec.crownTop !== DEFAULT_CROWN_TOP ? spec.crownTop : null,
     crownWallMm: crown && spec.crownWall !== DEFAULT_CROWN_WALL ? spec.crownWall : null,
     lean: crown && spec.lean !== 'auto' && sentAxis(spec) == null ? spec.lean === 'on' : null,
+    twist: crown && (spec.twist ?? 'auto') !== 'auto' ? spec.twist === 'on' : null,
+    mesial: (spec.mesial ?? 'auto') !== 'auto' ? spec.mesial : null,
   };
 };
 
@@ -169,6 +202,7 @@ const stumpOption = (spec, { finish = false } = {}) => {
     shoulderMm: f.shoulder,
     clearanceMm: f.clearance,
     insertionAxis: f.axis,
+    outputs: isAlone(spec) ? 'stump' : null,
     ...(f.cutback ? { shape: 'cutback', ...f.cutback } : {}),
     ...(finish ? {
       gingivalDepth: sentDepth(spec),
@@ -204,6 +238,7 @@ const noAbutmentOption = (spec, { finish = false } = {}) => {
 
 export {
   CROWN_TOP_RANGE, CROWN_WALL_RANGE, DEFAULT_CROWN_TOP, DEFAULT_CROWN_WALL, HEIGHT_REFS, LEAN_MODES,
+  MESIAL_MODES, OUTPUT_MODES, TWIST_MODES, isAlone,
   AXIS_SOURCE, CLEARANCE_RANGE, CUTBACK_RANGE, CUTBACK_STYLES, DEFAULT_CLEARANCE, DEFAULT_CUTBACK, DEFAULT_LINGUAL_MIN,
   DEFAULT_OCCLUSAL, DEFAULT_SHOULDER, DEFAULT_TIP_RADIUS, DEPTH_RANGE, GINGIVAL_SIDES, GROW_CLEARANCE, HEIGHT,
   LINGUAL_MIN_RANGE, LINGUAL_STYLES, NO_DEPTH, OCCLUSAL_RANGE, SHAPE_LABEL, SHOULDER_RANGE, STYLE_NAME, TIP_RADIUS_RANGE,

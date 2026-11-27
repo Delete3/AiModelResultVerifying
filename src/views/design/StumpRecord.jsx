@@ -15,6 +15,20 @@ const LIMIT_NAME = {
   folds: '會翻面', undercut: '會有倒凹', table: '咬合面離牙冠太近', caller: '指定高度',
 };
 
+// Why the cap was not turned to the crown's edge (stump.in_crown.turn.reason).
+const TURN_REASON = { "the crown's top is no edge": '牙冠頂端不是一條切端', 'more than 30 deg': '要轉超過 30°' };
+// Why the contacts' line was not used (stump.mesial.reason starts with ...).
+const mesialReason = reason => (reason === 'a neighbour is missing' ? '缺一側鄰牙'
+  : /deg off the arch/.test(reason ?? '') ? `接觸點連線和齒弓差太多（${reason.match(/-?\d+/)?.[0]}°）` : reason);
+
+/** d904e98: the line the cap faces along mesio-distally (stump.mesial). */
+const mesialLine = record => {
+  const m = record.mesial;
+  if (!m) return '';
+  if (m.source === 'contacts') return `近遠心方向：鄰牙接觸點連線（比齒弓轉 ${m.turn_deg}°）`;
+  return `近遠心方向：齒弓${m.asked ? `（沒用接觸點：${mesialReason(m.reason)}）` : ''}`;
+};
+
 /** feature/abutment-qc 2026-11-27: the stump built again inside the crown (stump.in_crown). */
 const inCrownLine = record => {
   const ic = record.in_crown;
@@ -22,7 +36,10 @@ const inCrownLine = record => {
   const limit = String(ic.limit ?? '').split(',').filter(Boolean).map(k => LIMIT_NAME[k] ?? k).join('、') || '—';
   if (ic.result !== 'grown') return `在牙冠裡長：沒長，維持 ${ic.height_before_mm} mm（${limit}）`;
   const tilt = ic.tilt?.tilt_deg ? ` · 插入方向往牙冠傾 ${ic.tilt.tilt_deg}°（離咬合方向 ${ic.tilt.axis_from_occlusal_deg}°）` : '';
-  return `在牙冠裡長：${ic.height_before_mm} → ${ic.height_mm} mm（停下：${limit}）${tilt}\n`
+  const turn = !ic.turn ? '' : ic.turn.twist_deg
+    ? ` · 切端轉 ${ic.turn.twist_deg}°（對齊牙冠切端）`
+    : ` · 切端沒轉（${TURN_REASON[ic.turn.reason] ?? ic.turn.reason ?? '已對齊'}）`;
+  return `在牙冠裡長：${ic.height_before_mm} → ${ic.height_mm} mm（停下：${limit}）${tilt}${turn}\n`
     + `  牙冠頂端留 ${ic.top_room_mm} mm · 側壁最薄 ${ic.wall_mm} mm（收窄 ${(ic.narrowed_mm ?? []).join(' / ')} mm，`
     + `再修 ${ic.residual_move_mm} mm）· 離對咬 ${ic.antagonist_gap_mm ?? '—'} mm · ${Math.round(ic.ms ?? 0)} ms`;
 };
@@ -70,6 +87,7 @@ const StumpRecord = ({ record }) => {
       + `）· 肩台 ${record.shoulder_mm} mm · 離對咬 ${record.antagonist_gap_mm ?? '—'} mm`
       + `${record.in_crown?.result === 'grown' ? '（在牙冠裡長之後）' : `（要求 ${record.clearance_mm}）`}`,
     inCrownLine(record),
+    mesialLine(record),
     `插入方向 ${record.axis_source === 'caller' ? '指定' : record.axis_source === 'crown' ? '往牙冠傾斜' : '自然傾斜'}，離咬合方向 ${record.axis_from_occlusal_deg}° · 原座標 [${formatAxis(record.insertion_axis_original ?? [])}]`,
     `cap 縮放 ${record.cap_scale?.join(' / ')} · margin 環 ${record.ring_md_bl_mm?.join(' × ')} mm（近遠心 × 頰舌）`,
     `洞口 ${record.hole_edge_vertices} 點，吸附到 margin ${record.hole_snapped?.moved} 點（最多 ${record.hole_snapped?.max_move_mm} mm）· 沒縫合的邊 ${record.open_margin_edges}`,
