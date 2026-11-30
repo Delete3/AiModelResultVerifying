@@ -50,7 +50,7 @@ const finishLines = record => {
   const lingual = record.finish?.lingual;
   const depth = record.gingival_depth;
   return [
-    tips ? `尖端：半徑 ${tips.tip_radius_mm} mm · 移 ${tips.vertices_moved} 點、最多 ${tips.max_move_mm ?? 0} mm`
+    tips ? `尖端：半徑 ${tips.tip_radius_mm} mm${tips.radius_from === 'default' ? '（預設）' : tips.radius_from === 'caller' ? '（指定）' : ''} · 移 ${tips.vertices_moved} 點、最多 ${tips.max_move_mm ?? 0} mm`
       + `${tips.faces_flipped ? ` · ${tips.faces_flipped} 面翻轉` : ''}${tips.skipped ? ` · 沒做：${tips.skipped}` : ''}` : '',
     record.finish && !lingual ? '前牙舌側：沒動（後牙，或選了照原樣）' : '',
     lingual ? `前牙舌側拉直：補 ${lingual.vertices_moved} 點、最多 ${lingual.max_fill_mm} mm · `

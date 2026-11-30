@@ -5,8 +5,8 @@ import {
   CROWN_TOP_RANGE, CROWN_WALL_RANGE, DEFAULT_CROWN_TOP, DEFAULT_CROWN_WALL, HEIGHT_REFS, LEAN_MODES,
   MESIAL_MODES, OUTPUT_MODES, TWIST_MODES, isAlone,
   CLEARANCE_RANGE, CUTBACK_RANGE, CUTBACK_STYLES, DEFAULT_CLEARANCE, DEFAULT_CUTBACK, DEFAULT_LINGUAL_MIN, DEFAULT_OCCLUSAL,
-  DEFAULT_SHOULDER, DEFAULT_TIP_RADIUS, DEPTH_RANGE, GINGIVAL_SIDES, HEIGHT, LINGUAL_MIN_RANGE, LINGUAL_STYLES, NO_DEPTH,
-  OCCLUSAL_RANGE, SHAPE_LABEL, SHOULDER_RANGE, TIP_RADIUS_RANGE, defaultClearance, family, isLibrary, withShape,
+  DEFAULT_SHOULDER, DEFAULT_TIP_RADIUS, DEFAULT_TIP_RADIUS_ANTERIOR_CUTBACK, DEPTH_RANGE, GINGIVAL_SIDES, HEIGHT, LINGUAL_MIN_RANGE, LINGUAL_STYLES, NO_DEPTH,
+  OCCLUSAL_RANGE, SHAPE_LABEL, SHOULDER_RANGE, TIP_RADIUS_RANGE, defaultClearance, defaultTipRadius, family, isLibrary, withShape,
 } from './stumpSpec';
 
 const formatAxis = values => values.map(v => Number(v).toFixed(3)).join(', ');
@@ -220,8 +220,8 @@ const StumpOptions = ({
       <div className='field-row'>
         <label>
           尖端最小圓角半徑（mm）
-          <InputNumber min={TIP_RADIUS_RANGE[0]} max={TIP_RADIUS_RANGE[1]} step={0.1} value={spec.tipRadius} disabled={disabled}
-            onChange={v => set({ tipRadius: v ?? DEFAULT_TIP_RADIUS })} />
+          <InputNumber min={TIP_RADIUS_RANGE[0]} max={TIP_RADIUS_RANGE[1]} step={0.1} value={spec.tipRadius ?? defaultTipRadius(spec, anterior)} disabled={disabled}
+            onChange={v => set({ tipRadius: v })} />
         </label>
         {anterior && spec.lingual === 'straight' && <label>
           舌側牙冠最薄（mm）
@@ -237,7 +237,7 @@ const StumpOptions = ({
         options={LINGUAL_STYLES.map(({ value, label }) => ({ value, label: `前牙舌側：${label}` }))}
       />}
       <p className='panel-note'>
-        尖端：比這個半徑尖的稜角、牙尖修圓（預設 {DEFAULT_TIP_RADIUS} mm，0＝不修）；只削不補，後牙不改成平頂，前牙兩角保留但變圓。
+        尖端：比這個半徑尖的稜角、牙尖修圓（預設 {DEFAULT_TIP_RADIUS} mm，前牙 cutback {DEFAULT_TIP_RADIUS_ANTERIOR_CUTBACK} mm；0＝不修；清空＝回預設）；只削不補，後牙不改成平頂，前牙兩角保留但變圓。
         {anterior
           ? <>前牙舌側：拉直＝把內凹的舌側補成直的或微凸，但牙冠在那裡不薄於「舌側牙冠最薄」（預設 {DEFAULT_LINGUAL_MIN} mm）。</>
           : <>前牙舌側的選項只對前牙（FDI x1–x3）出現。</>}

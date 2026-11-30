@@ -54,6 +54,11 @@ const SIDE_SHORT = { buccal: '頰', lingual: '舌', mesial: '近', distal: '遠'
 const NO_DEPTH = { buccal: 0, lingual: 0, mesial: 0, distal: 0 };
 const TIP_RADIUS_RANGE = [0, 1.0];
 const DEFAULT_TIP_RADIUS = 0.5;
+// ezai-pipeline 8205782: a cut-back anterior's tips default to 0.3 (its corners follow the crown's)
+const DEFAULT_TIP_RADIUS_ANTERIOR_CUTBACK = 0.3;
+/** The tips' radius the service uses when none is sent. */
+const defaultTipRadius = (spec, anterior) => (spec.shape === 'cutback' && anterior
+  ? DEFAULT_TIP_RADIUS_ANTERIOR_CUTBACK : DEFAULT_TIP_RADIUS);
 const LINGUAL_STYLES = [
   { value: 'straight', label: '拉直（預設）' },
   { value: 'as_built', label: '照原樣' },
@@ -110,7 +115,7 @@ const initialSpec = shape => ({
   axis: [0, 0, 1],
   viewAxis: null,
   depth: { ...NO_DEPTH },
-  tipRadius: DEFAULT_TIP_RADIUS,
+  tipRadius: null, // null: the service's default (defaultTipRadius)
   lingual: 'straight',
   lingualMin: DEFAULT_LINGUAL_MIN,
   heightRef: 'crown',
@@ -206,7 +211,7 @@ const stumpOption = (spec, { finish = false } = {}) => {
     ...(f.cutback ? { shape: 'cutback', ...f.cutback } : {}),
     ...(finish ? {
       gingivalDepth: sentDepth(spec),
-      tipRadiusMm: spec.tipRadius !== DEFAULT_TIP_RADIUS ? spec.tipRadius : null,
+      tipRadiusMm: spec.tipRadius,
       lingual: spec.lingual !== 'straight' ? spec.lingual : null,
       lingualCrownMinMm: spec.lingual === 'straight' && spec.lingualMin !== DEFAULT_LINGUAL_MIN ? spec.lingualMin : null,
       ...inCrownFields(spec),
@@ -240,8 +245,9 @@ export {
   CROWN_TOP_RANGE, CROWN_WALL_RANGE, DEFAULT_CROWN_TOP, DEFAULT_CROWN_WALL, HEIGHT_REFS, LEAN_MODES,
   MESIAL_MODES, OUTPUT_MODES, TWIST_MODES, isAlone,
   AXIS_SOURCE, CLEARANCE_RANGE, CUTBACK_RANGE, CUTBACK_STYLES, DEFAULT_CLEARANCE, DEFAULT_CUTBACK, DEFAULT_LINGUAL_MIN,
-  DEFAULT_OCCLUSAL, DEFAULT_SHOULDER, DEFAULT_TIP_RADIUS, DEPTH_RANGE, GINGIVAL_SIDES, GROW_CLEARANCE, HEIGHT,
+  DEFAULT_OCCLUSAL, DEFAULT_SHOULDER, DEFAULT_TIP_RADIUS, DEFAULT_TIP_RADIUS_ANTERIOR_CUTBACK, DEPTH_RANGE, GINGIVAL_SIDES,
+  GROW_CLEARANCE, HEIGHT,
   LINGUAL_MIN_RANGE, LINGUAL_STYLES, NO_DEPTH, OCCLUSAL_RANGE, SHAPE_LABEL, SHOULDER_RANGE, STYLE_NAME, TIP_RADIUS_RANGE,
-  defaultClearance, depthLabel, family, initialSpec, isLibrary, noAbutmentOption, sentAxis, sentDepth, specBlockers,
+  defaultClearance, defaultTipRadius, depthLabel, family, initialSpec, isLibrary, noAbutmentOption, sentAxis, sentDepth, specBlockers,
   stumpOption, withShape,
 };
