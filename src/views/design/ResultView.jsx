@@ -55,7 +55,7 @@ const libraryStumpTags = record => <>
 const cutbackTags = record => <>
   <Tag color='gold'>
     {record.style === 'scaled'
-      ? <>Cutback 支台齒 {Number(record.height_mm).toFixed(1)} mm（等比縮小：牆 {record.cutback_mm} · 咬合面 {record.occlusal_mm} mm · 縮放 {Number(record.occlusal_scale?.[1] ?? 1).toFixed(2)} 倍）</>
+      ? <>Cutback 支台齒 {Number(record.height_mm).toFixed(1)} mm（等比縮小：牆 {record.cutback_mm} · 咬合面 {record.occlusal_mm} mm · 縮放 {Number(record.occlusal_scale?.[1] ?? 1).toFixed(2)} 倍{record.occlusal_scale_md === false ? '，只縮唇舌' : ''}）</>
       : record.style === 'ring'
         ? <>Cutback 支台齒 {Number(record.height_mm).toFixed(1)} mm（舊版：牆 {record.cutback_mm} · 咬合面 {record.occlusal_mm} mm）</>
         : <>Cutback 支台齒 {Number(record.height_mm).toFixed(1)} mm（{record.style}：內縮 {record.cutback_mm} mm）</>}

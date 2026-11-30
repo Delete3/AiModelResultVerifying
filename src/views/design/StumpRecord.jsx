@@ -75,7 +75,7 @@ const StumpRecord = ({ record }) => {
       : record.style === 'ring'
         ? `Cutback（舊版）：軸面 ${record.cutback_mm} mm · 咬合面 ${record.occlusal_mm} mm · 肩台 ${record.shoulder_mm} mm · 軸面傾斜 ${record.taper_deg}°（體素 ${record.voxel_mm} mm）`
         : `Cutback（${record.style}）：內縮 ${record.cutback_mm} mm · 肩台 ${record.shoulder_mm ?? '—'} mm（體素 ${record.voxel_mm} mm）`,
-    record.style === 'scaled' ? `咬合面縮放：${formatScale(record.occlusal_scale)}（牙冠外形對肩台內緣，只縮平面、不縮高度）` : '',
+    record.style === 'scaled' ? `咬合面縮放：${formatScale(record.occlusal_scale)}${record.occlusal_scale_md === false ? '（前牙：只縮唇舌、近遠心不縮，切端兩角跟著牙冠）' : '（牙冠外形對肩台內緣，只縮平面、不縮高度）'}` : '',
     `高度 ${record.height_mm} mm · 離對咬 ${record.antagonist_gap_mm ?? '—'} mm · 沒縫合的邊 ${record.open_margin_edges}`,
     `插入方向 ${record.axis_source === 'occlusal' ? '咬合方向（沿原本的方向切不出來）' : record.base?.axis_source === 'caller' ? '指定' : '自然傾斜'}，離咬合方向 ${record.axis_from_occlusal_deg}° · 原座標 [${formatAxis(record.insertion_axis_original ?? [])}]`,
     record.base ? `牙冠先長在資料庫支台齒上：${record.base.group} · ${record.base.cap} · ${record.base.height_mm} mm` : '',
