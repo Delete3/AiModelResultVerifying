@@ -37,7 +37,8 @@ const GROW_CLEARANCE = 1.5;
 // scaled (2026-11-13): ring's shoulder and walls, the crown's own occlusal form scaled in plan into
 // the stump's top; ring (2026-10-14): walls and occlusal (along the axis) from the ring. Always sent
 // by name. auto, eztest's default (the user, 2026-12-01): ring for an anterior (FDI x1-x3), whose
-// incisal edge then follows the crown's outer wall's better, scaled for the rest.
+// incisal edge then follows the crown's outer wall's better, scaled for the rest -- the QC test
+// pipeline's own default too (ezai-pipeline 8c94c6f), sent by name for the others.
 const CUTBACK_STYLES = [
   { value: 'auto', name: '依齒位', label: '依齒位（預設：前牙舊版、後牙等比縮小）' },
   { value: 'scaled', name: '等比縮小', label: '等比縮小' },
@@ -59,16 +60,12 @@ const SIDE_SHORT = { buccal: '頰', lingual: '舌', mesial: '近', distal: '遠'
 const NO_DEPTH = { buccal: 0, lingual: 0, mesial: 0, distal: 0 };
 const TIP_RADIUS_RANGE = [0, 1.0];
 const DEFAULT_TIP_RADIUS = 0.5;
-// A cut-back anterior's tips: 0.6 (the user, 2026-12-01), sent by eztest -- the service's own default
-// there is 0.3 (ezai-pipeline 8205782).
+// A cut-back anterior's tips: the service's default there, 0.6 (the user, 2026-12-01; ezai-pipeline
+// 8c94c6f -- 0.3 from 8205782).
 const DEFAULT_TIP_RADIUS_ANTERIOR_CUTBACK = 0.6;
-const anteriorCutback = (spec, anterior) => spec.shape === 'cutback' && anterior;
-/** The tips' radius shown while the user has typed none. */
-const defaultTipRadius = (spec, anterior) => (anteriorCutback(spec, anterior)
+/** The tips' radius the service uses when none is sent. */
+const defaultTipRadius = (spec, anterior) => (spec.shape === 'cutback' && anterior
   ? DEFAULT_TIP_RADIUS_ANTERIOR_CUTBACK : DEFAULT_TIP_RADIUS);
-/** The tips' radius sent: the user's; else 0.6 for a cut-back anterior; else none (the service's 0.5). */
-const sentTipRadius = (spec, anterior) => spec.tipRadius
-  ?? (anteriorCutback(spec, anterior) ? DEFAULT_TIP_RADIUS_ANTERIOR_CUTBACK : null);
 const LINGUAL_STYLES = [
   { value: 'straight', label: '拉直（預設）' },
   { value: 'as_built', label: '照原樣' },
@@ -225,7 +222,7 @@ const stumpOption = (spec, { finish = false, anterior = false } = {}) => {
     ...(f.cutback ? { shape: 'cutback', ...f.cutback } : {}),
     ...(finish ? {
       gingivalDepth: sentDepth(spec),
-      tipRadiusMm: sentTipRadius(spec, anterior),
+      tipRadiusMm: spec.tipRadius,
       lingual: spec.lingual !== 'straight' ? spec.lingual : null,
       lingualCrownMinMm: spec.lingual === 'straight' && spec.lingualMin !== DEFAULT_LINGUAL_MIN ? spec.lingualMin : null,
       ...inCrownFields(spec),
