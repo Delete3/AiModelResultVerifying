@@ -232,14 +232,22 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
 
   // AIrDesign's insertion operation: the reverse of where the camera looks, in the frame of the
   // uploaded scan (the frame the service takes the axis in).
-  const captureView = () => {
+  const viewAxis = () => {
     const mesh = CaseScene.meshes[prepJaw];
-    if (!mesh || !Editor.control) return;
+    if (!mesh || !Editor.control) return null;
     mesh.updateMatrixWorld();
     const toScan = new THREE.Matrix3().setFromMatrix4(mesh.matrixWorld).invert();
     const look = Editor.control.camera.getWorldDirection(new THREE.Vector3());
-    const insertion = look.negate().applyMatrix3(toScan).normalize();
-    setSpec(prev => ({ ...prev, viewAxis: insertion.toArray().map(v => Number(v.toFixed(4))) }));
+    return look.negate().applyMatrix3(toScan).normalize().toArray().map(v => Number(v.toFixed(4)));
+  };
+  const captureView = () => {
+    const axis = viewAxis();
+    if (axis) setSpec(prev => ({ ...prev, viewAxis: axis }));
+  };
+  // The same for the PEEK step's implant axis (only in this browser: no job is sent).
+  const capturePeekView = () => {
+    const axis = viewAxis();
+    if (axis) setPeekParams(prev => ({ ...prev, axis_mode: 'custom', axis_vector: axis, axis_vector_from: 'view' }));
   };
 
   const lookAlong = () => {
@@ -512,7 +520,9 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
         fdi: Number(fdi),
         prepPositions: CaseScene.meshes[job.prepJaw].geometry.getAttribute('position').array,
       };
-      if (forProduct === 'peek' && job.blob) await peekBuild.setJob({ ...buildInput, crownBlob: job.blob });
+      if (forProduct === 'peek' && job.blob) {
+        await peekBuild.setJob({ ...buildInput, crownBlob: job.blob, axis: job.noAbutment?.insertion_axis_original ?? null });
+      }
       if (forProduct === 'stump' && job.stumpMesh) {
         await abutBuild.setJob({ ...buildInput, stumpBlob: job.stumpMesh, axis: job.stump?.insertion_axis_original });
       }
@@ -732,6 +742,8 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
       error={peekBuild.error}
       hasShell={peekBuild.hasJob}
       onRebuild={peekBuild.rebuild}
+      onCaptureView={capturePeekView}
+      jobAxis={result?.noAbutment?.insertion_axis_original ?? null}
       result={result}
       running={running}
     />}

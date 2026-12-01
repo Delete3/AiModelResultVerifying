@@ -4,6 +4,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 
 import {
   buildAbutmentGeometry,
+  conformBaseToOuterBoundary,
   createDefaultAbutmentDesignParam,
   extractBoundaryLoops,
   orientBaseForStitching,
@@ -11,11 +12,13 @@ import {
   toIndexedPositionGeometry,
 } from './AbutmentLoft';
 import { cleanShell } from './cleanShell';
+import { buildSmoothAbutmentGeometry } from './smoothLoft';
 
 /**
- * The PEEK crown's lower part, built in this browser the way AIrDesign builds it: the outer
- * shell from ezai-pipeline has its rim fitted to the margin, then is lofted down onto the
- * interface at the implant (AbutmentLoft.js, copied from airdental).
+ * The PEEK crown's lower part, built in this browser: the outer shell from ezai-pipeline has
+ * its rim fitted to the margin, then is lofted down onto the interface at the implant -- the
+ * way AIrDesign does it (AbutmentLoft.js, copied from airdental: 「AIrDesign 原版」), or
+ * smooth from 0.8 mm above the margin (smoothLoft.js: 「新版」).
  *
  * Inputs are in the frame of the uploaded scans; so are the outputs.
  */
@@ -27,6 +30,26 @@ const ERROR_TEXT = {
   'margin does not surround the implant': '植體不在外壁下緣的範圍內（偏移太大？），無法放樣。',
   'abutment base has no open boundary': '鈦基座介面沒有開口邊界，無法縫合。',
   'abutment base does not surround the implant': '鈦基座介面沒有繞著植體軸，無法縫合。',
+  // validateOpenShell (airdental master 10-21 checks the shell before fitting it)
+  'invalid margin points': 'margin 點太少或有無效座標，無法對齊外壁下緣。',
+  'invalid crown positions': '外壁有無效座標，無法建置。',
+  'invalid shell positions or indices': '外壁網格的座標或索引無效，無法建置。',
+  'invalid shell triangle': '外壁有無效的三角形（索引超出範圍或重複頂點），無法建置。',
+  'degenerate shell triangle': '外壁有面積為零的三角形，AIrDesign 的檢查不接受（外壁可能破損）。',
+  'nonmanifold or inconsistent shell winding': '外壁有非流形邊或法向不一致，AIrDesign 的檢查不接受（外壁可能破損）。',
+  'pinched shell boundary': '外壁下緣有一點被兩段邊界共用（下緣捏在一起），AIrDesign 的檢查不接受（外壁可能破損）。',
+  'shell boundary is not closed': '外壁下緣沒有接成封閉的一圈（外壁可能破損）。',
+};
+
+/** An error from AbutmentLoft.js in words for the panel (as it is when there are none). */
+const describeError = error => {
+  if (ERROR_TEXT[error]) return ERROR_TEXT[error];
+  const boundaries = /^expected 1 shell boundary, got (\d+)$/.exec(error ?? '');
+  if (boundaries) {
+    return boundaries[1] === '0' ? ERROR_TEXT['crown has no open boundary']
+      : `外壁有 ${boundaries[1]} 個開口（應該只有下緣一個），外壁可能破損，無法建置。`;
+  }
+  return error;
 };
 
 /**
@@ -113,7 +136,10 @@ const preparePeekCrown = ({ crownGeometry, marginPoints, implant }) => {
     implantCenter: implant.center,
   });
   cleaned.geometry.dispose();
-  if (prepared.error) return { error: ERROR_TEXT[prepared.error] ?? prepared.error, shell };
+  if (prepared.error) return { error: describeError(prepared.error), shell };
+  // The smooth loft smooths the drawn margin itself rather than the rim already fitted to it
+  // (smoothing twice cuts the corners twice).
+  prepared.marginPoints = marginPoints;
   return { prepared, shell, ms: performance.now() - startedAt };
 };
 
@@ -128,12 +154,16 @@ const preparePeekCrown = ({ crownGeometry, marginPoints, implant }) => {
  * @param {THREE.BufferGeometry|null} [options.wallInterfaceGeometry] measure the wall
  *   against this interface instead (library coordinates): the cavity a later cut would
  *   make, when the one stitched on is a flat bottom
+ * @param {'smooth'|'airdesign'} [options.loft] smoothLoft.js (a crown shell only: it cuts the
+ *   shell 0.8 mm above its rim, which on a stump is the shoulder), or AbutmentLoft.js as
+ *   AIrDesign has it (the default). When the smooth one cannot build (its error is in
+ *   record.loft_fallback), the AIrDesign one does.
  * @returns {{ error: string } | { peek: THREE.BufferGeometry, base: THREE.BufferGeometry,
  *   tibase: THREE.BufferGeometry|null, solid: THREE.BufferGeometry, record: object }}
  *   peek = shell + lower part, base = the interface placed and oriented, solid = the two as
  *   one mesh (the download).
  */
-const buildPeekLower = ({ prepared, implant, interfaceGeometry, tibaseGeometry, tissue, wallInterfaceGeometry = null }) => {
+const buildPeekLower = ({ prepared, implant, interfaceGeometry, tibaseGeometry, tissue, wallInterfaceGeometry = null, loft = 'airdesign' }) => {
   const startedAt = performance.now();
   const base = interfaceGeometry.clone().applyMatrix4(implant.matrix);
   orientBaseForStitching(base, implant.axis, implant.center);
@@ -142,25 +172,40 @@ const buildPeekLower = ({ prepared, implant, interfaceGeometry, tibaseGeometry, 
   param.tissueOffsets.forEach(offset => { offset.radial = tissue.radial_mm; });
   param.boneAvoid = tissue.bone_avoid_mm;
 
-  const { geometry, error } = buildAbutmentGeometry({
-    prepared,
-    baseGeometry: base,
-    implantAxis: implant.axis,
-    implantCenter: implant.center,
-    param,
-  });
-  if (!geometry) return { error: ERROR_TEXT[error] ?? error };
+  const input = { prepared, baseGeometry: base, implantAxis: implant.axis, implantCenter: implant.center, param };
+  let geometry = null;
+  let error = null;
+  let smooth = null;
+  let fallback = null;
+  let smoothBase = null;
+  if (loft === 'smooth') {
+    const out = buildSmoothAbutmentGeometry(input);
+    if (out.geometry) [geometry, smooth, smoothBase] = [out.geometry, out.record, out.base];
+    else fallback = out.error;
+  }
+  if (!geometry) ({ geometry, error } = buildAbutmentGeometry(input));
+  if (!geometry) return { error: describeError(error) };
   const loftMs = performance.now() - startedAt;
+  const laps = {};
+  const lap = name => { laps[name] = Math.round(performance.now() - startedAt); };
 
-  // One mesh for the download and for counting what is still open.
-  const baseIndexed = toIndexedPositionGeometry(base);
+  // One mesh for the download and for counting what is still open. The smooth loft put a point
+  // under each of its columns on the interface's rim, and the interface with them (or, should
+  // its rim not run one way round, AIrDesign's general conform puts them in).
+  const identity = new THREE.Matrix4();
+  const baseIndexed = smooth
+    ? smoothBase ?? conformBaseToOuterBoundary({ baseGeometry: base, baseMatrix: identity, outerGeometry: geometry, outerMatrix: identity })
+    : toIndexedPositionGeometry(base);
   base.dispose();
+  lap('conform');
   baseIndexed.computeVertexNormals();
   const solid = mergeVertices(mergeGeometries([
     new THREE.BufferGeometry().setAttribute('position', geometry.getAttribute('position')).setIndex(geometry.index),
     new THREE.BufferGeometry().setAttribute('position', baseIndexed.getAttribute('position')).setIndex(baseIndexed.index),
   ]), 1e-4);
+  lap('merge');
   const openLoops = extractBoundaryLoops(solid);
+  lap('loops');
 
   // The rim the lower part was stitched to: the interface's outermost open boundary.
   const radiusOf = p => p.clone().sub(implant.center).projectOnPlane(implant.axis).length();
@@ -183,6 +228,7 @@ const buildPeekLower = ({ prepared, implant, interfaceGeometry, tibaseGeometry, 
     wall = thinnestWall(geometry, baseIndexed, rim, implant);
   }
 
+  lap('wall');
   solid.computeVertexNormals();
   const tibase = tibaseGeometry ? tibaseGeometry.clone().applyMatrix4(implant.matrix) : null;
   tibase?.computeVertexNormals();
@@ -193,7 +239,12 @@ const buildPeekLower = ({ prepared, implant, interfaceGeometry, tibaseGeometry, 
     tibase,
     solid,
     record: {
+      loft: smooth ? 'smooth' : 'airdesign',
+      loft_fallback: fallback,
+      smooth,
       loft_ms: loftMs,
+      laps,
+      vertices: solid.getAttribute('position').count,
       build_ms: performance.now() - startedAt,
       min_wall_mm: wall,
       open_loops: openLoops.length,

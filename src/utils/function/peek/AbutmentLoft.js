@@ -1,13 +1,15 @@
 // A COPY of airdental's AbutmentLoft.js, so the peek abut tab builds the PEEK crown's lower
 // part exactly the way the AIrDesign caller will (the caller takes only the outer shell from
 // ezai-pipeline and does this part itself). Source: airdental
-// client/default/airdesign/workflow/AbutmentDesign/AbutmentLoft.js, branch
-// 1905-airdesign-integration-customAbutment, as of 2026-10-06 (not yet committed there).
+// client/default/airdesign/workflow/AbutmentDesign/AbutmentLoft.js, master as of 2026-10-21
+// (10-06's copy plus straightenRim and the product checks; the loft itself is unchanged).
+// Step 6's 「AIrDesign 原版」 is this file; 「新版」 is smoothLoft.js, built on its prepared crown.
 //
 // Kept verbatim -- the comments are the original Chinese and the indentation is airdental's
 // four spaces -- so the two files can be diffed. The only change is the BufferGeometryUtils
-// import path: three/addons/..., the form this viewer already imports it by (a new path
-// makes Vite re-bundle and reload every open page). When airdental changes it, copy it again.
+// import: three/addons/..., the form this viewer already imports it by (airdental imports its
+// own fork, byte-for-byte the same output, only faster; a new path makes Vite re-bundle and
+// reload every open page). When airdental changes it, copy it again.
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -128,6 +130,93 @@ const extractBoundaryLoops = geometry => {
 }
 
 /**
+ * @param {ArrayLike<number>} array
+ * @returns {boolean}
+ */
+const isFiniteArray = array => {
+    for (let i = 0; i < array.length; i++) if (!Number.isFinite(array[i])) return false;
+    return true;
+}
+
+/**
+ * 檢查流形與封閉邊界；開口數是合約，不以最長的一圈代表其餘沒有洞。
+ * 每次組成品都會跑（成品約 4 萬點），邊表用數字 key、不複製頂點陣列。
+ * @param {THREE.BufferGeometry} geometry 有 index 的幾何
+ * @param {number} [boundaryCount] 應有的開口數
+ * @returns {{ loops: number[][], error?: undefined }|{ error: string }}
+ */
+const validateOpenShell = (geometry, boundaryCount = 1) => {
+    const position = geometry?.getAttribute('position');
+    const indices = geometry?.index?.array;
+    if (!position || !indices || indices.length === 0 || indices.length % 3 !== 0 || !isFiniteArray(position.array)) return { error: 'invalid shell positions or indices' };
+
+    const vertexCount = position.count;
+    // 有向邊 a → b（key = a * vertexCount + b）。同一條有向邊出現兩次，代表三個以上的面共用、或相鄰兩面繞向相反
+    const directedEdges = new Set();
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    for (let i = 0; i < indices.length; i += 3) {
+        const v0 = indices[i], v1 = indices[i + 1], v2 = indices[i + 2];
+        if (v0 == v1 || v1 == v2 || v0 == v2) return { error: 'invalid shell triangle' };
+        if (!(v0 >= 0 && v0 < vertexCount && v1 >= 0 && v1 < vertexCount && v2 >= 0 && v2 < vertexCount)) return { error: 'invalid shell triangle' };
+        a.fromBufferAttribute(position, v0); b.fromBufferAttribute(position, v1); c.fromBufferAttribute(position, v2);
+        if (b.sub(a).cross(c.sub(a)).lengthSq() <= 1e-20) return { error: 'degenerate shell triangle' };
+
+        for (const key of [v0 * vertexCount + v1, v1 * vertexCount + v2, v2 * vertexCount + v0]) {
+            if (directedEdges.has(key)) return { error: 'nonmanifold or inconsistent shell winding' };
+            directedEdges.add(key);
+        }
+    }
+
+    // 開口邊界：反向邊不存在的有向邊。每個頂點最多一進一出，否則是夾點
+    /**@type {Map<number, number>} */
+    const outgoing = new Map();
+    const incoming = new Set();
+    for (const key of directedEdges) {
+        const from = Math.floor(key / vertexCount);
+        const to = key - from * vertexCount;
+        if (directedEdges.has(to * vertexCount + from)) continue;
+        if (outgoing.has(from) || incoming.has(to)) return { error: 'pinched shell boundary' };
+        outgoing.set(from, to);
+        incoming.add(to);
+    }
+    for (const vertex of outgoing.keys()) if (!incoming.has(vertex)) return { error: 'shell boundary is not closed' };
+
+    // 一進一出又都閉合，邊界剛好拆成幾個不相交的圈
+    const loops = [];
+    const visited = new Set();
+    for (const start of outgoing.keys()) {
+        if (visited.has(start)) continue;
+        const loop = [];
+        for (let vertex = start; !visited.has(vertex); vertex = outgoing.get(vertex)) {
+            visited.add(vertex);
+            loop.push(vertex);
+        }
+        loops.push(loop);
+    }
+    if (loops.length !== boundaryCount) return { error: `expected ${boundaryCount} shell boundary, got ${loops.length}` };
+    return { loops };
+}
+// 載入的成品可能是 non-indexed；只按 position 焊接後驗證，結果依 geometry 版本快取。
+const abutmentProductValidation = new WeakMap();
+const isValidAbutmentProductMesh = mesh => {
+    const geometry = mesh?.geometry;
+    if (!geometry) return false;
+    const version = `${geometry.getAttribute('position')?.version}:${geometry.index?.version}`;
+    const previous = abutmentProductValidation.get(mesh);
+    if (previous?.geometry === geometry && previous.version === version) return previous.valid;
+    const positions = geometry.getAttribute('position');
+    if (!positions || !isFiniteArray(positions.array)) {
+        abutmentProductValidation.set(mesh, { geometry, version, valid: false });
+        return false;
+    }
+    const indexed = toIndexedPositionGeometry(geometry);
+    const valid = !validateOpenShell(indexed, 1).error;
+    indexed.dispose();
+    abutmentProductValidation.set(mesh, { geometry, version, valid });
+    return valid;
+}
+
+/**
  * 邊界頂點往網格外延伸的方向：從相鄰的內部頂點平均指向邊界頂點。用在 peek 底部（模型庫網格規則）；
  * 外冠下緣在 margin fit 之後太不規則，改用 computeCrownBottomTangents。沿迴圈再平滑一下，避免網格不規則造成抖動。
  * @param {THREE.BufferGeometry} geometry 有 index 的幾何
@@ -196,6 +285,85 @@ const createAngleFunction = (center, axis) => {
         offset.subVectors(point, center);
         return Math.atan2(offset.dot(v), offset.dot(u));
     };
+}
+
+/**
+ * 把下緣頂點繞 axis（過 center）轉，讓下緣的角度只往一個方向走。
+ * 從最大的前進步之後開始沿著下緣走，不比前面所有頂點都前面的就是逆行；每一段逆行的頂點平均分布到前後兩個順行頂點之間
+ * （改成推到前一個頂點的角度會讓它們擠在同一個角度，margin fit 之後繞植體的順序可能顛倒，FDI 16 就留下一個洞）。
+ * 直接改 positionOf 給的 Vector3。AI 外壁在 CleanShell 先轉正，所有外冠在 prepareAbutmentCrown 放樣前也會再轉一次
+ * （回復成未縫合的外冠雕刻時下緣沒有保護，可能被推得小幅逆行）。
+ * @param {number[]} loop
+ * @param {(vertex: number) => THREE.Vector3} positionOf
+ * @param {THREE.Vector3} center
+ * @param {THREE.Vector3} axis
+ * @returns {{ moved: number, maxMoveMm: number, backtracks: number }} backtracks 是原本逆行的步數
+ */
+const straightenRim = (loop, positionOf, center, axis) => {
+    if (loop.length < 3) return { moved: 0, maxMoveMm: 0, backtracks: 0 };
+
+    const u = Math.abs(axis.x) < 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+    u.projectOnPlane(axis).normalize();
+    const v = new THREE.Vector3().crossVectors(axis, u);
+    const offset = new THREE.Vector3();
+    const angles = loop.map(vertex => {
+        offset.subVectors(positionOf(vertex), center);
+        return Math.atan2(offset.dot(v), offset.dot(u));
+    });
+    const steps = angles.map((angle, i) => {
+        let step = angles[(i + 1) % angles.length] - angle;
+        if (step > Math.PI) step -= 2 * Math.PI;
+        if (step < -Math.PI) step += 2 * Math.PI;
+        return step;
+    });
+    const way = Math.sign(steps.reduce((sum, step) => sum + step, 0)) || 1;
+    const backtracks = steps.filter(step => step * way <= 0).length;
+    if (backtracks == 0) return { moved: 0, maxMoveMm: 0, backtracks };
+
+    // 從最大的前進步之後開始展開角度，theta[n] 是繞回起點的角度
+    const n = loop.length;
+    const first = (steps.reduce((best, step, i) => (step * way > steps[best] * way ? i : best), 0) + 1) % n;
+    const order = Array.from({ length: n }, (_, k) => (first + k) % n);
+    const theta = [0];
+    for (let k = 1; k <= n; k++) theta.push(theta[k - 1] + steps[order[k - 1]] * way);
+
+    // 順行＝比前面所有頂點都前面（而且還沒繞回起點）
+    const inOrder = new Array(n + 1).fill(false);
+    inOrder[0] = inOrder[n] = true;
+    let best = theta[0];
+    for (let k = 1; k < n; k++) {
+        if (theta[k] > best && theta[k] < theta[n]) {
+            inOrder[k] = true;
+            best = theta[k];
+        }
+    }
+
+    const target = theta.slice();
+    for (let k = 1; k < n; k++) {
+        if (inOrder[k]) continue;
+        let end = k;
+        while (!inOrder[end]) end++;
+        const low = target[k - 1];
+        const high = theta[end];
+        for (let j = k; j < end; j++) target[j] = low + ((high - low) * (j - k + 1)) / (end - k + 1);
+        k = end;
+    }
+
+    let moved = 0;
+    let maxMoveMm = 0;
+    const turn = new THREE.Quaternion();
+    for (let k = 1; k < n; k++) {
+        const delta = target[k] - theta[k];
+        if (delta == 0) continue;
+
+        const point = positionOf(loop[order[k]]);
+        const before = point.clone();
+        offset.subVectors(point, center).applyQuaternion(turn.setFromAxisAngle(axis, delta * way));
+        point.copy(center).add(offset);
+        moved++;
+        maxMoveMm = Math.max(maxMoveMm, before.distanceTo(point));
+    }
+    return { moved, maxMoveMm, backtracks };
 }
 
 /**
@@ -806,24 +974,39 @@ const createDefaultAbutmentDesignParam = () => ({
  * @returns {PreparedAbutmentCrown|{ error: string }}
  */
 const prepareAbutmentCrown = ({ crownGeometry, marginPoints, occlusalAxis, implantAxis, implantCenter }) => {
+    if (!marginPoints || marginPoints.length < 3 || marginPoints.some(point => ![point.x, point.y, point.z].every(Number.isFinite))) return { error: 'invalid margin points' };
+    const positions = crownGeometry?.getAttribute('position');
+    if (!positions || !isFiniteArray(positions.array)) return { error: 'invalid crown positions' };
     const indexed = toIndexedPositionGeometry(crownGeometry);
-    const loops = extractBoundaryLoops(indexed);
-    if (loops.length == 0) return { error: 'crown has no open boundary' };
+    const checked = validateOpenShell(indexed, 1);
+    if (checked.error) { indexed.dispose(); return { error: checked.error }; }
+    const { loops } = checked;
+
+    // 下緣要繞植體軸單向走一圈，否則放樣在逆行處會縫出非流形：回復成未縫合的外冠雕刻時下緣沒有保護，可能被推得小幅逆行
+    const indexedPosAttr = indexed.getAttribute('position');
+    const rimPoints = new Map(loops[0].map(vertex => [vertex, new THREE.Vector3().fromBufferAttribute(indexedPosAttr, vertex)]));
+    const straightened = straightenRim(loops[0], vertex => rimPoints.get(vertex), getCentroid(marginPoints), implantAxis);
+    if (straightened.moved > 0) {
+        for (const [vertex, point] of rimPoints) indexedPosAttr.setXYZ(vertex, point.x, point.y, point.z);
+        indexedPosAttr.needsUpdate = true;
+    }
     const { geometry: crown, boundaryLoop: crownLoop } = refineBottomBand(indexed, loops.reduce((longest, loop) => loop.length > longest.length ? loop : longest), occlusalAxis);
     if (crown != indexed) indexed.dispose();
 
     // margin 是投影在口掃上的點，帶著掃描面的細小起伏；EZCAD 是先擬合成 B-spline 再用
     const closedMargin = marginPoints.length > 1 && marginPoints[0].distanceTo(marginPoints[marginPoints.length - 1]) < 1e-6 ?
         marginPoints.slice(0, -1) : marginPoints;
-    const margin = smoothLoopByArcLength(closedMargin.filter((point, i) => i == 0 || point.distanceTo(closedMargin[i - 1]) > 1e-6), MARGIN_SMOOTH_SIGMA);
-    if (!fitCrownBottomToMargin(crown, crownLoop, margin, occlusalAxis)) return { error: 'margin does not surround the crown' };
+    const distinctMargin = closedMargin.filter((point, i) => i == 0 || point.distanceTo(closedMargin[i - 1]) > 1e-6);
+    if (distinctMargin.length < 3) { crown.dispose(); return { error: 'invalid margin points' }; }
+    const margin = smoothLoopByArcLength(distinctMargin, MARGIN_SMOOTH_SIGMA);
+    if (!fitCrownBottomToMargin(crown, crownLoop, margin, occlusalAxis)) { crown.dispose(); return { error: 'margin does not surround the crown' }; }
     orientOutward(crown, getCentroid(margin));
 
     const angleOf = createAngleFunction(implantCenter, implantAxis);
     const crownPosAttr = crown.getAttribute('position');
     const topPoints = crownLoop.map(vertex => new THREE.Vector3().fromBufferAttribute(crownPosAttr, vertex));
     const topSampler = new LoopSampler(topPoints, angleOf);
-    if (topSampler.span < Math.PI) return { error: 'margin does not surround the implant' };
+    if (topSampler.span < Math.PI) { crown.dispose(); return { error: 'margin does not surround the implant' }; }
 
     return {
         crown,
@@ -1001,7 +1184,10 @@ const buildAbutmentGeometry = ({ prepared, crownGeometry, marginPoints, occlusal
     const { crown, crownLoop, topPoints, angleOf } = crownData;
 
     const base = prepareAbutmentBase(baseGeometry, implantAxis, implantCenter, angleOf);
-    if (base.error) return { geometry: null, error: base.error };
+    if (base.error) {
+        if (!prepared) crown.dispose();
+        return { geometry: null, error: base.error };
+    }
     const { bottomPoints } = base;
 
     const designParam = param || createDefaultAbutmentDesignParam();
@@ -1060,6 +1246,8 @@ const buildAbutmentGeometry = ({ prepared, crownGeometry, marginPoints, occlusal
     geometry.computeBoundingBox();
 
     if (!prepared) crown.dispose();
+    const checked = validateOpenShell(geometry, 1);
+    if (checked.error) { geometry.dispose(); return { geometry: null, error: checked.error }; }
     return { geometry };
 }
 
@@ -1159,6 +1347,54 @@ const conformBaseToOuterBoundary = ({ baseGeometry, baseMatrix, outerGeometry, o
     return geometry;
 }
 
+/**
+ * 有 index 的幾何攤平成三角形頂點，寫進 target 的 offset 之後
+ * @param {THREE.BufferGeometry} geometry
+ * @param {Float32Array} target
+ * @param {number} offset
+ * @returns {number} 寫完後的 offset
+ */
+const writeTriangles = (geometry, target, offset) => {
+    const position = geometry.getAttribute('position').array;
+    const indexArray = geometry.index.array;
+    for (let i = 0; i < indexArray.length; i++) {
+        const vertex = indexArray[i] * 3;
+        target[offset++] = position[vertex];
+        target[offset++] = position[vertex + 1];
+        target[offset++] = position[vertex + 2];
+    }
+    return offset;
+}
+
+/**
+ * 縫好的外壁接上 peek 底部後是不是完整的成品：只剩一個開口（螺絲孔）、沒有非流形、繞向一致。
+ * 組法和 CrownItem.getCrownItemMesh 相同（底部補上外壁接縫多出的點，兩者合併後焊接），
+ * 縫合時就先檢查：模型庫底部本身有破洞、或雕刻弄出非流形時，在縫合那一步就擋下，不要等到保存才發現存不了。
+ * @param {object} options
+ * @param {THREE.BufferGeometry} options.outerGeometry 縫好的外壁
+ * @param {THREE.Matrix4} [options.outerMatrix]
+ * @param {THREE.BufferGeometry} options.baseGeometry peek 底部
+ * @param {THREE.Matrix4} [options.baseMatrix]
+ * @returns {{ error?: string }}
+ */
+const validateAbutmentProduct = ({ outerGeometry, outerMatrix = new THREE.Matrix4(), baseGeometry, baseMatrix = new THREE.Matrix4() }) => {
+    const base = conformBaseToOuterBoundary({ baseGeometry, baseMatrix, outerGeometry, outerMatrix });
+    const outer = toIndexedPositionGeometry(outerGeometry, outerMatrix);
+
+    const positions = new Float32Array((outer.index.count + base.index.count) * 3);
+    writeTriangles(base, positions, writeTriangles(outer, positions, 0));
+    outer.dispose();
+    base.dispose();
+
+    const soup = new THREE.BufferGeometry();
+    soup.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const product = mergeVertices(soup, 1e-4);
+    soup.dispose();
+    const { error } = validateOpenShell(product, 1);
+    product.dispose();
+    return error ? { error } : {};
+}
+
 export {
     buildAbutmentGeometry,
     prepareAbutmentCrown,
@@ -1168,5 +1404,9 @@ export {
     orientBaseForStitching,
     conformBaseToOuterBoundary,
     extractBoundaryLoops,
+    validateOpenShell,
+    validateAbutmentProduct,
+    straightenRim,
+    isValidAbutmentProductMesh,
     toIndexedPositionGeometry,
 };

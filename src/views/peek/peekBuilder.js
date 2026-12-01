@@ -6,6 +6,20 @@ import { measureSite, placeImplant } from '../../utils/function/peek/implantPlac
 import { genericInterface, genericTibase, loadLibraryBase } from '../../utils/function/peek/peekBase';
 
 /**
+ * The axis the implant stands on, from the step's choice (peekParams.js axis_mode): the job's
+ * insertion axis when asked for (or, in 'auto', when the job has one), the given vector, or
+ * the occlusal direction (axis null).
+ */
+const chooseAxis = (params, jobAxis) => {
+  const mode = params.axis_mode ?? 'auto';
+  if (mode === 'custom' && params.axis_vector?.length === 3) {
+    return { axis: params.axis_vector, source: params.axis_vector_from === 'view' ? 'view' : 'custom' };
+  }
+  if ((mode === 'auto' || mode === 'job') && jobAxis) return { axis: jobAxis, source: 'job' };
+  return { axis: null, source: 'occlusal' };
+};
+
+/**
  * One job's PEEK lower part, rebuilt as the parameters change. Holds what does not change
  * between rebuilds -- the shell, the margin, the site measurement -- and the prepared crown
  * for the current implant position, which is the slow part (see preparePeekCrown).
@@ -25,8 +39,11 @@ class PeekBuilder {
    * @param {number[][]} job.rotation alignment.json's rotation_matrix
    * @param {number} job.fdi
    * @param {ArrayLike<number>} job.prepPositions the preparation arch's vertex positions
+   * @param {number[]|null} [job.axis] the insertion axis the job's stump stood on, uploaded frame
+   *   (manifest no_abutment.insertion_axis_original: a library stump's; the generic virtual
+   *   stump has none)
    */
-  async setJob({ crownBlob, marginOriginal, loftOriginal = null, rotation, fdi, prepPositions }) {
+  async setJob({ crownBlob, marginOriginal, loftOriginal = null, rotation, fdi, prepPositions, axis = null }) {
     this.dispose();
     if (!rotation) throw new Error('結果裡沒有 alignment.json（擺正的旋轉），無法估計植體位置');
     const crown = new PLYLoader().parse(await crownBlob.arrayBuffer());
@@ -34,7 +51,15 @@ class PeekBuilder {
     const startedAt = performance.now();
     const site = measureSite({ prepPositions, ring: marginPoints, rotation, fdi });
     const loftPoints = loftOriginal ? loftOriginal.map(([x, y, z]) => new THREE.Vector3(x, y, z)) : marginPoints;
-    this.job = { crown, marginPoints: loftPoints, site, siteMs: performance.now() - startedAt, ready: null, readyKey: null };
+    this.job = {
+      crown, marginPoints: loftPoints, site, axis: axis?.length === 3 ? axis : null,
+      siteMs: performance.now() - startedAt, ready: null, readyKey: null,
+    };
+  }
+
+  /** The axis the job's stump stood on (uploaded frame), or null. */
+  get jobAxis() {
+    return this.job?.axis ?? null;
   }
 
   get hasJob() {
@@ -51,7 +76,8 @@ class PeekBuilder {
   async build(params, library) {
     const job = this.job;
     if (!job) throw new Error('還沒有外壁');
-    const implant = placeImplant(job.site, params);
+    const { axis, source } = chooseAxis(params, job.axis);
+    const implant = placeImplant(job.site, params, axis, { axisSource: source, position: params.position ?? 'margin' });
     const key = implant.matrix.elements.map(value => value.toFixed(6)).join(',');
     let prepareMs = 0;
     if (job.readyKey !== key) {
@@ -60,7 +86,10 @@ class PeekBuilder {
       job.readyKey = key;
       prepareMs = job.ready.ms ?? 0;
     }
-    const common = { placement: implant.record, shell: job.ready.shell, siteMs: job.siteMs, prepareMs };
+    const common = {
+      placement: implant.record, shell: job.ready.shell, siteMs: job.siteMs, prepareMs, jobAxis: job.axis,
+      axisMode: params.axis_mode ?? 'auto',
+    };
     if (job.ready.error) return { ...common, error: job.ready.error };
 
     const generic = !library;
@@ -75,6 +104,7 @@ class PeekBuilder {
       tibaseGeometry: base.tibase,
       tissue: { radial_mm: params.radial_mm, bone_avoid_mm: params.bone_avoid_mm },
       wallInterfaceGeometry,
+      loft: params.loft ?? 'smooth',
     });
     // Library parts are cached for the next build; the generic ones are made per build.
     if (generic) {

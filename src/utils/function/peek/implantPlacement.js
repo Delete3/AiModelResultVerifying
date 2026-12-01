@@ -6,7 +6,9 @@ import * as THREE from 'three';
  * The AIrDesign caller gets the implant from its scan-body registration and builds the PEEK
  * crown's lower part on it. This viewer has no scan body, so it stands one in: the platform
  * below the margin ring, along the job's occlusal axis, at the bottom of the soft-tissue
- * tunnel when the scan shows one. Every value can be overridden.
+ * tunnel when the scan shows one. Every value can be overridden; the axis can be another one
+ * (an insertion direction, the camera's), and the platform can sit under the margin's centre
+ * instead of the tunnel's bottom (the PEEK step's default since 2026-12-01).
  *
  * Ported from ezai-pipeline app/peek_lower.py (site_axes, tunnel, placement), which did this
  * on the server until 2026-10-06. Two things changed with the move: the depth is now the
@@ -181,111 +183,101 @@ const measureSite = ({ prepPositions, ring, rotation, fdi }) => {
       tunnel = { depth_mm: -floor, offset_md_mm: lateral.dot(md), offset_bl_mm: lateral.dot(bl), points: inside.length };
     }
   }
-  return { back, up, centre, md, bl, tunnel, axesFrom: how };
+  return { back, up, centre, ring: ringC, md, bl, tunnel, axesFrom: how };
+};
+
+/**
+ * The ring's area centroid in the plane across `axis` through its mean (canonical frame). The
+ * ring is evenly resampled, but its mean still leans toward where it bulges; the area's
+ * centre is the middle of the opening.
+ */
+const areaCentroid = (ring, axis) => {
+  const mean = ring.reduce((sum, p) => sum.add(p), new THREE.Vector3()).divideScalar(ring.length);
+  const u = Math.abs(axis.x) < 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
+  u.projectOnPlane(axis).normalize();
+  const v = new THREE.Vector3().crossVectors(axis, u);
+  let twiceArea = 0;
+  let cx = 0;
+  let cy = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const p = ring[i].clone().sub(mean);
+    const q = ring[(i + 1) % ring.length].clone().sub(mean);
+    const [x0, y0, x1, y1] = [p.dot(u), p.dot(v), q.dot(u), q.dot(v)];
+    const cross = x0 * y1 - x1 * y0;
+    twiceArea += cross;
+    cx += (x0 + x1) * cross;
+    cy += (y0 + y1) * cross;
+  }
+  if (Math.abs(twiceArea) < 1e-9) return mean;
+  return mean.addScaledVector(u, cx / (3 * twiceArea)).addScaledVector(v, cy / (3 * twiceArea));
 };
 
 /**
  * @param {ReturnType<typeof measureSite>} site
  * @param {object} params PLACEMENT_DEFAULTS with the user's overrides
- * @param {THREE.Vector3|null} [axisOriginal] the axis to stand the implant on instead of the
- *   occlusal direction -- the 「產生支台齒」 tab's insertion direction (uploaded frame, either
- *   sign). The tilts then lean away from it, and the depth is measured along it.
+ * @param {THREE.Vector3|number[]|null} [axisOriginal] the axis to stand the implant on instead
+ *   of the occlusal direction (uploaded frame, either sign): the 「產生支台齒」 tab's insertion
+ *   direction, or the PEEK step's choice. The tilts then lean away from it, and the depth is
+ *   measured along it.
+ * @param {object} [options]
+ * @param {string} [options.axisSource] what axisOriginal is, for the record (default
+ *   'insertion'; 'occlusal' without one)
+ * @param {'tunnel'|'margin'} [options.position] where the platform is across the axis while
+ *   the offsets are auto: under the bottom of the soft-tissue tunnel, or under the margin's
+ *   centre (its area centroid seen along the axis). The depth comes from the tunnel either way.
  * @returns {{ center: THREE.Vector3, axis: THREE.Vector3, matrix: THREE.Matrix4, record: object }}
  *   center = the implant platform, axis = toward the occlusal side, matrix = library part
  *   frame (platform at the origin, occlusal +Z) to the uploaded frame.
  */
-const placeImplant = (site, params, axisOriginal = null) => {
-  if (axisOriginal) return placeImplantOnAxis(site, params, axisOriginal);
-  const { back, up, centre, md, bl, tunnel } = site;
+const placeImplant = (site, params, axisOriginal = null, { axisSource = null, position = 'tunnel' } = {}) => {
+  const { back, up, md, bl, tunnel } = site;
   const clamp = (value, [low, high]) => Math.min(high, Math.max(low, value));
-  let depth, depthSource;
-  if (params.depth_mm != null) [depth, depthSource] = [params.depth_mm, 'caller'];
-  else if (tunnel) [depth, depthSource] = [clamp(tunnel.depth_mm, AUTO_DEPTH_RANGE), 'tunnel'];
-  else [depth, depthSource] = [AUTO_DEPTH_FALLBACK, 'default'];
-  const offsets = {};
-  const sources = {};
-  for (const key of ['offset_md_mm', 'offset_bl_mm']) {
-    if (params[key] != null) [offsets[key], sources[key]] = [params[key], 'caller'];
-    else if (tunnel) [offsets[key], sources[key]] = [clamp(tunnel[key], [-AUTO_OFFSET_LIMIT, AUTO_OFFSET_LIMIT]), 'tunnel'];
-    else [offsets[key], sources[key]] = [0, 'default'];
-  }
 
-  const rad = THREE.MathUtils.degToRad;
-  const axisC = up.clone()
-    .addScaledVector(md, Math.tan(rad(params.tilt_md_deg)))
-    .addScaledVector(bl, Math.tan(rad(params.tilt_bl_deg)))
-    .normalize();
-  const centerC = centre.clone()
-    .addScaledVector(up, -depth)
-    .addScaledVector(md, offsets.offset_md_mm)
-    .addScaledVector(bl, offsets.offset_bl_mm);
-
-  // Library frame -> canonical: +Z along the implant axis, +X toward mesial.
-  const xC = md.clone().projectOnPlane(axisC).normalize();
-  const yC = new THREE.Vector3().crossVectors(axisC, xC);
-  const toCanonical = new THREE.Matrix4().makeBasis(xC, yC, axisC).setPosition(centerC);
-  const toOriginal = new THREE.Matrix4().setFromMatrix3(back);
-
-  return {
-    center: centerC.clone().applyMatrix3(back),
-    axis: axisC.clone().applyMatrix3(back).normalize(),
-    matrix: toOriginal.multiply(toCanonical),
-    record: {
-      depth_mm: depth,
-      depth_source: depthSource,
-      ...offsets,
-      offset_sources: sources,
-      tilt_md_deg: params.tilt_md_deg,
-      tilt_bl_deg: params.tilt_bl_deg,
-      axis_tilt_deg: THREE.MathUtils.radToDeg(axisC.angleTo(up)),
-      axes_from: site.axesFrom,
-      tunnel,
-    },
-  };
-};
-
-/**
- * placeImplant on a given axis (no scan body, as EZCAD's abutment design would get from its
- * registration): the axis is the caller's, the platform `depth` below the ring centroid along
- * it, the offsets across it, and the tilts lean the implant away from it -- an implant that
- * is not coaxial with the abutment's insertion direction.
- */
-const placeImplantOnAxis = (site, params, axisOriginal) => {
-  const { back, up, centre, md, bl, tunnel } = site;
-  const clamp = (value, [low, high]) => Math.min(high, Math.max(low, value));
-  let depth, depthSource;
-  if (params.depth_mm != null) [depth, depthSource] = [params.depth_mm, 'caller'];
-  else if (tunnel) [depth, depthSource] = [clamp(tunnel.depth_mm, AUTO_DEPTH_RANGE), 'tunnel'];
-  else [depth, depthSource] = [AUTO_DEPTH_FALLBACK, 'default'];
-  const offsets = {};
-  const sources = {};
-  for (const key of ['offset_md_mm', 'offset_bl_mm']) {
-    if (params[key] != null) [offsets[key], sources[key]] = [params[key], 'caller'];
-    else if (tunnel) [offsets[key], sources[key]] = [clamp(tunnel[key], [-AUTO_OFFSET_LIMIT, AUTO_OFFSET_LIMIT]), 'tunnel'];
-    else [offsets[key], sources[key]] = [0, 'default'];
-  }
-
-  const R = back.clone().transpose();
-  const base = axisOriginal.clone().applyMatrix3(R).normalize();
+  // The axis everything is measured along: the given one (canonical, toward occlusal), or up.
+  const given = Array.isArray(axisOriginal) ? new THREE.Vector3(...axisOriginal) : axisOriginal;
+  const usable = given && [given.x, given.y, given.z].every(Number.isFinite) && given.lengthSq() > 1e-12;
+  const base = usable ? given.clone().applyMatrix3(back.clone().transpose()).normalize() : up.clone();
   if (base.dot(up) < 0) base.negate();
   // mesial and buccal across the axis, keeping their signs
   const mdA = md.clone().projectOnPlane(base).normalize();
   const blA = bl.clone().projectOnPlane(base).projectOnPlane(mdA).normalize();
+
+  let depth, depthSource;
+  if (params.depth_mm != null) [depth, depthSource] = [params.depth_mm, 'caller'];
+  else if (tunnel) [depth, depthSource] = [clamp(tunnel.depth_mm, AUTO_DEPTH_RANGE), 'tunnel'];
+  else [depth, depthSource] = [AUTO_DEPTH_FALLBACK, 'default'];
+  const fromMargin = position === 'margin';
+  const reference = fromMargin ? areaCentroid(site.ring, base) : site.centre.clone();
+  const offsets = {};
+  const sources = {};
+  for (const key of ['offset_md_mm', 'offset_bl_mm']) {
+    if (params[key] != null) [offsets[key], sources[key]] = [params[key], 'caller'];
+    else if (fromMargin) [offsets[key], sources[key]] = [0, 'margin'];
+    else if (tunnel) [offsets[key], sources[key]] = [clamp(tunnel[key], [-AUTO_OFFSET_LIMIT, AUTO_OFFSET_LIMIT]), 'tunnel'];
+    else [offsets[key], sources[key]] = [0, 'default'];
+  }
 
   const rad = THREE.MathUtils.degToRad;
   const axisC = base.clone()
     .addScaledVector(mdA, Math.tan(rad(params.tilt_md_deg)))
     .addScaledVector(blA, Math.tan(rad(params.tilt_bl_deg)))
     .normalize();
-  const centerC = centre.clone()
+  const centerC = reference.clone()
     .addScaledVector(base, -depth)
     .addScaledVector(mdA, offsets.offset_md_mm)
     .addScaledVector(blA, offsets.offset_bl_mm);
 
+  // Library frame -> canonical: +Z along the implant axis, +X toward mesial.
   const xC = mdA.clone().projectOnPlane(axisC).normalize();
   const yC = new THREE.Vector3().crossVectors(axisC, xC);
   const toCanonical = new THREE.Matrix4().makeBasis(xC, yC, axisC).setPosition(centerC);
   const toOriginal = new THREE.Matrix4().setFromMatrix3(back);
+
+  // Where the tunnel puts the platform across the axis, against the margin's centre.
+  const tunnelOff = tunnel
+    ? site.centre.clone().addScaledVector(md, tunnel.offset_md_mm).addScaledVector(bl, tunnel.offset_bl_mm)
+      .sub(areaCentroid(site.ring, base)).projectOnPlane(base).length()
+    : null;
 
   return {
     center: centerC.clone().applyMatrix3(back),
@@ -296,10 +288,13 @@ const placeImplantOnAxis = (site, params, axisOriginal) => {
       depth_source: depthSource,
       ...offsets,
       offset_sources: sources,
+      position: fromMargin ? 'margin' : 'tunnel',
+      tunnel_from_margin_centre_mm: tunnelOff,
       tilt_md_deg: params.tilt_md_deg,
       tilt_bl_deg: params.tilt_bl_deg,
-      axis_source: 'insertion',
-      // how far the implant leans from the occlusal direction, and from the insertion axis
+      axis_source: usable ? axisSource ?? 'insertion' : 'occlusal',
+      axis_original: base.clone().applyMatrix3(back).normalize().toArray(),
+      // how far the implant leans from the occlusal direction, and from the axis it stands on
       axis_tilt_deg: THREE.MathUtils.radToDeg(axisC.angleTo(up)),
       insertion_tilt_deg: THREE.MathUtils.radToDeg(base.angleTo(up)),
       implant_to_insertion_deg: THREE.MathUtils.radToDeg(axisC.angleTo(base)),

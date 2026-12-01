@@ -11,7 +11,13 @@ const MIN_WALL_WARN_MM = 0.5;
 // much of a rim (the broken FDI 47 shell needed 4.2 mm).
 const RIM_MOVE_WARN_MM = 0.5;
 
-const SOURCE_LABEL = { tunnel: '依隧道估計', caller: '手動', default: '預設值' };
+// An axis this far from the occlusal direction is unusual for a crown; said, not refused.
+const AXIS_TILT_WARN_DEG = 30;
+
+const SOURCE_LABEL = { tunnel: '依隧道估計', margin: 'margin 中心', caller: '手動', default: '預設值' };
+const AXIS_LABEL = {
+  job: 'job 插入方向', occlusal: '咬合方向', view: '目前視角', custom: '指定方向', insertion: '插入方向',
+};
 
 const fmt = (value, digits = 2) => (value == null ? '—' : Number(value).toFixed(digits));
 const seconds = ms => `${(ms / 1000).toFixed(2)} 秒`;
@@ -34,24 +40,43 @@ const libraryOptions = index => (index?.systems ?? []).map(system => ({
 
 /**
  * The last step of PEEK abut on the 牙冠設計 tab: the PEEK crown's lower part, built in this browser from the
- * outer shell the service returned, the way AIrDesign builds it (AbutmentLoft.js). The
- * implant position is an estimate (no scan body here), and the titanium base is either a
- * generic placeholder or a part from the implant library when this instance has one.
- * Every change rebuilds it; a change to the implant position re-fits the shell too.
+ * outer shell the service returned, with a smoother loft than AIrDesign's (smoothLoft.js) or
+ * AIrDesign's own (AbutmentLoft.js). The implant stands on the job's insertion axis, the
+ * occlusal direction or one given here, under the margin's centre or the soft-tissue tunnel
+ * (no scan body here), and the titanium base is either a generic placeholder or a part from
+ * the implant library when this instance has one. Every change rebuilds it; a change to the
+ * implant position re-fits the shell too.
  *
  * Props: step (its number on the panel), enabled / setEnabled (build it after each job), params / setParams,
  * library / setLibrary (a {system, type, subtype} or null for the generic base),
  * libraryIndex (null when this instance has no library), state (the last build, or null),
- * busy, error, hasShell (a job's shell to build on), onRebuild, result (the job, for the
+ * busy, error, hasShell (a job's shell to build on), onRebuild, onCaptureView (set the axis to
+ * the current view), jobAxis (the job's insertion axis, or null), result (the job, for the
  * file names), running (a whole job in flight).
  */
 const PeekLowerSection = ({
   step = 5, enabled, setEnabled, params, setParams, library, setLibrary, libraryIndex, state, busy, error,
-  hasShell, onRebuild, result, running,
+  hasShell, onRebuild, onCaptureView, jobAxis, result, running,
 }) => {
   const set = (key, value) => setParams(prev => ({ ...prev, [key]: value }));
   const placement = state?.placement;
   const disabled = Boolean(running);
+
+  // 'job' without a job axis falls back to occlusal in the builder; the form says what it does.
+  const axisMode = params.axis_mode === 'job' && !jobAxis ? 'auto' : params.axis_mode ?? 'auto';
+  // Typing starts from the axis the last build stood on, so a small change is a small turn.
+  const chooseAxisMode = mode => setParams(prev => ({
+    ...prev,
+    axis_mode: mode,
+    axis_vector: mode === 'custom' && !prev.axis_vector
+      ? (placement?.axis_original ?? jobAxis ?? [0, 0, 1]).map(v => Number(v.toFixed(4)))
+      : prev.axis_vector,
+  }));
+  const setAxisComponent = (i, value) => setParams(prev => {
+    const vector = [...(prev.axis_vector ?? [0, 0, 1])];
+    vector[i] = value ?? 0;
+    return { ...prev, axis_vector: vector, axis_vector_from: null };
+  });
 
   const number = (key, label, step = 0.1, unit = 'mm') => <label key={key}>
     {label}（{unit}）
@@ -130,10 +155,11 @@ const PeekLowerSection = ({
       className='section-alert'
       type='info'
       showIcon
-      message='pipeline 只回外壁；下半部在這裡用 AIrDesign 的同一套算法建置'
+      message='pipeline 只回外壁；下半部在這裡建置'
       description={<>
-        外壁下緣先對齊 margin，再放樣接到鈦基座介面（airdental <code>AbutmentLoft.js</code>）。
-        這裡沒有 scan body，<b>植體位置是從口掃估計的</b>；鈦基座可用通用的佔位尺寸，或模型庫的零件。只供看效果，不能拿去製作。
+        「新版」從 margin 上方 0.8 mm 起重新放樣到鈦基座介面，接合處與底部比較平順，下緣可能偏離 margin 約 0.1–0.16 mm；
+        「AIrDesign 原版」是 airdental 的 <code>AbutmentLoft.js</code>（外壁下緣對齊 margin 再放樣）。
+        這裡沒有 scan body，<b>植體位置是估計的</b>；鈦基座可用通用的佔位尺寸，或模型庫的零件。只供看效果，不能拿去製作。
       </>}
     />
 
@@ -174,7 +200,53 @@ const PeekLowerSection = ({
       </div>
     </>}
 
-    <div className='peek-group-title'>植體位置與軸向</div>
+    <div className='peek-group-title'>植體軸向</div>
+    <Radio.Group
+      value={axisMode}
+      onChange={e => chooseAxisMode(e.target.value)}
+      disabled={disabled}
+      options={[
+        { label: '自動', value: 'auto' },
+        { label: 'job 插入方向', value: 'job', disabled: !jobAxis },
+        { label: '咬合方向', value: 'occlusal' },
+        { label: '指定 x, y, z', value: 'custom' },
+      ]}
+    />
+    {axisMode === 'custom' && <>
+      <div className='field-row three peek-grid' style={{ marginTop: 8, marginBottom: 6 }}>
+        {['x', 'y', 'z'].map((name, i) => <label key={name}>
+          {name}
+          <InputNumber
+            size='small'
+            min={-1}
+            max={1}
+            step={0.05}
+            value={params.axis_vector?.[i]}
+            onChange={value => setAxisComponent(i, value)}
+            disabled={disabled}
+          />
+        </label>)}
+      </div>
+      <div className='button-row'>
+        <Button size='small' onClick={onCaptureView} disabled={disabled || !onCaptureView}>設為目前視角</Button>
+      </div>
+    </>}
+    <p className='panel-note'>
+      自動＝job 的插入方向（模型庫支台齒才有），沒有就用咬合方向。指定的方向是上傳口掃的座標，會自動正規化；
+      「設為目前視角」＝從畫面外看進去的方向。只在瀏覽器重建，不重送 job。
+    </p>
+
+    <div className='peek-group-title'>植體位置</div>
+    <Radio.Group
+      value={params.position ?? 'margin'}
+      onChange={e => set('position', e.target.value)}
+      disabled={disabled}
+      options={[
+        { label: 'margin 中心', value: 'margin' },
+        { label: '軟組織隧道估計', value: 'tunnel' },
+      ]}
+      style={{ marginBottom: 8 }}
+    />
     <div className='field-row peek-grid'>
       {auto('depth_mm', '平台深度', placement?.depth_mm)}
       {auto('offset_md_mm', '近遠心偏移', placement?.offset_md_mm)}
@@ -182,7 +254,21 @@ const PeekLowerSection = ({
       {number('tilt_md_deg', '近遠心傾斜', 1, '°')}
       {number('tilt_bl_deg', '頰舌傾斜', 1, '°')}
     </div>
-    <p className='panel-note'>深度是植體平台在 margin 環中心下方多少；偏移與傾斜都是近心、頰側為正。自動＝從口掃的軟組織隧道估計。</p>
+    <p className='panel-note'>
+      深度是植體平台沿植體軸在 margin 中心下方多少，自動＝從口掃的軟組織隧道估計（兩種位置都一樣）。
+      偏移以上面選的位置為起點，近心、頰側為正；傾斜是從植體軸再傾斜。
+    </p>
+
+    <div className='peek-group-title'>放樣</div>
+    <Radio.Group
+      value={params.loft ?? 'smooth'}
+      onChange={e => set('loft', e.target.value)}
+      disabled={disabled}
+      options={[
+        { label: '新版（平順）', value: 'smooth' },
+        { label: 'AIrDesign 原版', value: 'airdesign' },
+      ]}
+    />
 
     <div className='peek-group-title'>穿齦段（對應 AIrDesign 的 Abutment 設計）</div>
     {slider('radial_mm', '整體外擴（+）／內縮（−）', { '-1': '−1', 0: '0', 3: '+3' })}
@@ -199,9 +285,20 @@ const PeekLowerSection = ({
 
     {state && !state.error && <div className='peek-result'>
       <div>
+        <Tag color={record.loft_fallback ? 'orange' : undefined}>
+          {record.loft === 'smooth' ? '新版放樣' : 'AIrDesign 原版放樣'}
+          {record.loft_fallback && `（新版建不出來，改用原版：${record.loft_fallback}）`}
+        </Tag>
+        <Tag color={placement.axis_tilt_deg > AXIS_TILT_WARN_DEG ? 'orange' : undefined}>
+          植體軸：{AXIS_LABEL[placement.axis_source] ?? placement.axis_source}
+          {placement.implant_to_insertion_deg > 0.05 && `，再傾斜 ${fmt(placement.implant_to_insertion_deg, 1)}°`}
+          {' · '}離咬合方向 {fmt(placement.axis_tilt_deg, 1)}°
+        </Tag>
         <Tag>植體深度 {fmt(placement.depth_mm)} mm · {SOURCE_LABEL[placement.depth_source] ?? placement.depth_source}</Tag>
-        <Tag>近遠心 {fmt(placement.offset_md_mm)} · 頰舌 {fmt(placement.offset_bl_mm)} mm</Tag>
-        <Tag>軸向傾斜 {fmt(placement.axis_tilt_deg, 1)}°</Tag>
+        <Tag>
+          {placement.position === 'margin' ? '從 margin 中心' : '從隧道'}
+          {' '}近遠心 {fmt(placement.offset_md_mm)} · 頰舌 {fmt(placement.offset_bl_mm)} mm
+        </Tag>
         <Tag>{state.baseLabel}</Tag>
         {state.generic && !state.cavity && <Tag color='blue'>未挖鈦基座孔</Tag>}
         {wallTag}
@@ -210,8 +307,11 @@ const PeekLowerSection = ({
       <div className='peek-meta'>
         建置 {seconds(state.prepareMs + record.build_ms)}
         {state.prepareMs > 0 && `（對齊外壁 ${seconds(state.prepareMs)}）`}
-        {' · '}隧道：{placement.tunnel ? `深 ${fmt(placement.tunnel.depth_mm)} mm` : '未偵測到'}
+        {' · '}隧道：{placement.tunnel
+          ? `深 ${fmt(placement.tunnel.depth_mm)} mm，離 margin 中心 ${fmt(placement.tunnel_from_margin_centre_mm)} mm`
+          : '未偵測到'}
         {' · '}介面直徑 {fmt(record.stitched_rim_mm)} mm
+        {record.smooth && ` · 下緣離 margin 最多 ${fmt(record.smooth.margin_off_mm)} mm`}
       </div>
       {shell && <div className='peek-meta'>
         外壁整理：合併 {shell.merged} 點、移除 {shell.dropped + shell.peeled} 面

@@ -14,9 +14,22 @@ const TISSUE_RANGES = {
   bone_avoid_mm: [0, 2],
 };
 
+// The PEEK step's own choices (the custom abutment's step has its stump's axis and AIrDesign's
+// loft, and ignores these): which axis the implant stands on, where its platform sits across
+// it, and which loft builds the lower part.
+const PEEK_CHOICE_DEFAULTS = {
+  // 'auto' = the job's insertion axis (a library stump's), else occlusal; 'occlusal'; 'job';
+  // 'custom' = axis_vector
+  axis_mode: 'auto',
+  axis_vector: null, // [x, y, z], the uploaded scans' frame
+  axis_vector_from: null, // 'view' when 「設為目前視角」 set it, else typed
+  position: 'margin', // under the margin's centre, or 'tunnel' (the soft-tissue tunnel's bottom)
+  loft: 'smooth', // smoothLoft.js (新版), or 'airdesign' (AbutmentLoft.js, AIrDesign 原版)
+};
+
 // Everything the PEEK lower part is built from. null in a placement value is "auto": an
-// estimate from the scan's soft-tissue tunnel (implantPlacement.js).
-const PEEK_DEFAULTS = { ...PLACEMENT_DEFAULTS, ...GENERIC_DEFAULTS, ...TISSUE_DEFAULTS };
+// estimate from the scan (implantPlacement.js).
+const PEEK_DEFAULTS = { ...PLACEMENT_DEFAULTS, ...GENERIC_DEFAULTS, ...TISSUE_DEFAULTS, ...PEEK_CHOICE_DEFAULTS };
 const PEEK_RANGES = { ...PLACEMENT_RANGES, ...GENERIC_RANGES, ...TISSUE_RANGES };
 
 // The library part picked when the library is there and nothing has been picked yet.
