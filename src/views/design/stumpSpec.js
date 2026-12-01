@@ -36,12 +36,17 @@ const DEFAULT_CLEARANCE = 1.0;
 const GROW_CLEARANCE = 1.5;
 // scaled (2026-11-13): ring's shoulder and walls, the crown's own occlusal form scaled in plan into
 // the stump's top; ring (2026-10-14): walls and occlusal (along the axis) from the ring. Always sent
-// by name.
+// by name. auto, eztest's default (the user, 2026-12-01): ring for an anterior (FDI x1-x3), whose
+// incisal edge then follows the crown's outer wall's better, scaled for the rest.
 const CUTBACK_STYLES = [
-  { value: 'scaled', name: '等比縮小', label: '等比縮小（預設）' },
+  { value: 'auto', name: '依齒位', label: '依齒位（預設：前牙舊版、後牙等比縮小）' },
+  { value: 'scaled', name: '等比縮小', label: '等比縮小' },
   { value: 'ring', name: '舊版', label: '舊版' },
 ];
 const STYLE_NAME = Object.fromEntries(CUTBACK_STYLES.map(s => [s.value, s.name]));
+/** The style sent: auto resolved by the tooth. */
+const cutbackStyleFor = (spec, anterior) => (spec.cutbackStyle === 'auto'
+  ? (anterior ? 'ring' : 'scaled') : spec.cutbackStyle);
 const CUTBACK_RANGE = [0.5, 2.5];
 const OCCLUSAL_RANGE = [0.5, 3.0];
 const DEFAULT_CUTBACK = { scaled: 1.0, ring: 1.0 };
@@ -54,11 +59,16 @@ const SIDE_SHORT = { buccal: '頰', lingual: '舌', mesial: '近', distal: '遠'
 const NO_DEPTH = { buccal: 0, lingual: 0, mesial: 0, distal: 0 };
 const TIP_RADIUS_RANGE = [0, 1.0];
 const DEFAULT_TIP_RADIUS = 0.5;
-// ezai-pipeline 8205782: a cut-back anterior's tips default to 0.3 (its corners follow the crown's)
-const DEFAULT_TIP_RADIUS_ANTERIOR_CUTBACK = 0.3;
-/** The tips' radius the service uses when none is sent. */
-const defaultTipRadius = (spec, anterior) => (spec.shape === 'cutback' && anterior
+// A cut-back anterior's tips: 0.6 (the user, 2026-12-01), sent by eztest -- the service's own default
+// there is 0.3 (ezai-pipeline 8205782).
+const DEFAULT_TIP_RADIUS_ANTERIOR_CUTBACK = 0.6;
+const anteriorCutback = (spec, anterior) => spec.shape === 'cutback' && anterior;
+/** The tips' radius shown while the user has typed none. */
+const defaultTipRadius = (spec, anterior) => (anteriorCutback(spec, anterior)
   ? DEFAULT_TIP_RADIUS_ANTERIOR_CUTBACK : DEFAULT_TIP_RADIUS);
+/** The tips' radius sent: the user's; else 0.6 for a cut-back anterior; else none (the service's 0.5). */
+const sentTipRadius = (spec, anterior) => spec.tipRadius
+  ?? (anteriorCutback(spec, anterior) ? DEFAULT_TIP_RADIUS_ANTERIOR_CUTBACK : null);
 const LINGUAL_STYLES = [
   { value: 'straight', label: '拉直（預設）' },
   { value: 'as_built', label: '照原樣' },
@@ -108,7 +118,7 @@ const initialSpec = shape => ({
   height: HEIGHT[family(shape)].initial,
   shoulder: DEFAULT_SHOULDER[family(shape)],
   clearance: null, // null: the service's default (defaultClearance)
-  cutbackStyle: 'scaled',
+  cutbackStyle: 'auto',
   cutbackMm: DEFAULT_CUTBACK.scaled,
   occlusalMm: DEFAULT_OCCLUSAL,
   axisMode: 'natural',
@@ -162,16 +172,17 @@ const specBlockers = spec => {
 
 // With the cutback, height and clearance belong to the library stump the crown is built over --
 // the cut-back stump's own height follows from the crown -- so they are not sent.
-const libraryFields = spec => {
+const libraryFields = (spec, anterior) => {
   const cutback = spec.shape === 'cutback';
+  const style = cutbackStyleFor(spec, anterior);
   return {
     height: spec.heightMode === 'manual' && !cutback ? spec.height : null,
     shoulder: spec.shoulder !== DEFAULT_SHOULDER.library ? spec.shoulder : null,
     clearance: spec.clearance != null && !cutback ? spec.clearance : null,
     axis: sentAxis(spec),
     cutback: cutback ? {
-      cutbackStyle: spec.cutbackStyle,
-      cutbackMm: spec.cutbackMm !== DEFAULT_CUTBACK[spec.cutbackStyle] ? spec.cutbackMm : null,
+      cutbackStyle: style,
+      cutbackMm: spec.cutbackMm !== DEFAULT_CUTBACK[style] ? spec.cutbackMm : null,
       cutbackOcclusalMm: spec.occlusalMm !== DEFAULT_OCCLUSAL ? spec.occlusalMm : null,
     } : null,
   };
@@ -199,9 +210,12 @@ const inCrownFields = spec => {
   };
 };
 
-/** runPipelineJob's `stump` (mode=stump). `finish`: the target is flagged `abutmentFinish`. */
-const stumpOption = (spec, { finish = false } = {}) => {
-  const f = libraryFields(spec);
+/**
+ * runPipelineJob's `stump` (mode=stump). `finish`: the target is flagged `abutmentFinish`;
+ * `anterior`: FDI x1-x3 (the cutback style and the tips' radius follow it).
+ */
+const stumpOption = (spec, { finish = false, anterior = false } = {}) => {
+  const f = libraryFields(spec, anterior);
   return {
     heightMm: f.height,
     shoulderMm: f.shoulder,
@@ -211,7 +225,7 @@ const stumpOption = (spec, { finish = false } = {}) => {
     ...(f.cutback ? { shape: 'cutback', ...f.cutback } : {}),
     ...(finish ? {
       gingivalDepth: sentDepth(spec),
-      tipRadiusMm: spec.tipRadius,
+      tipRadiusMm: sentTipRadius(spec, anterior),
       lingual: spec.lingual !== 'straight' ? spec.lingual : null,
       lingualCrownMinMm: spec.lingual === 'straight' && spec.lingualMin !== DEFAULT_LINGUAL_MIN ? spec.lingualMin : null,
       ...inCrownFields(spec),
@@ -219,8 +233,8 @@ const stumpOption = (spec, { finish = false } = {}) => {
   };
 };
 
-/** runPipelineJob's `noAbutment` (PEEK abut). `finish`: the target is flagged `abutmentFinish`. */
-const noAbutmentOption = (spec, { finish = false } = {}) => {
+/** runPipelineJob's `noAbutment` (PEEK abut). `finish`, `anterior`: as stumpOption's. */
+const noAbutmentOption = (spec, { finish = false, anterior = false } = {}) => {
   const gingivalDepth = finish ? sentDepth(spec) : null;
   if (!isLibrary(spec)) {
     return {
@@ -229,7 +243,7 @@ const noAbutmentOption = (spec, { finish = false } = {}) => {
       gingivalDepth,
     };
   }
-  const f = libraryFields(spec);
+  const f = libraryFields(spec, anterior);
   return {
     stumpShape: spec.shape,
     stumpHeightMm: f.height,
@@ -248,6 +262,6 @@ export {
   DEFAULT_OCCLUSAL, DEFAULT_SHOULDER, DEFAULT_TIP_RADIUS, DEFAULT_TIP_RADIUS_ANTERIOR_CUTBACK, DEPTH_RANGE, GINGIVAL_SIDES,
   GROW_CLEARANCE, HEIGHT,
   LINGUAL_MIN_RANGE, LINGUAL_STYLES, NO_DEPTH, OCCLUSAL_RANGE, SHAPE_LABEL, SHOULDER_RANGE, STYLE_NAME, TIP_RADIUS_RANGE,
-  defaultClearance, defaultTipRadius, depthLabel, family, initialSpec, isLibrary, noAbutmentOption, sentAxis, sentDepth, specBlockers,
+  cutbackStyleFor, defaultClearance, defaultTipRadius, depthLabel, family, initialSpec, isLibrary, noAbutmentOption, sentAxis, sentDepth, specBlockers,
   stumpOption, withShape,
 };

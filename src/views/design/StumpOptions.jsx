@@ -6,7 +6,7 @@ import {
   MESIAL_MODES, OUTPUT_MODES, TWIST_MODES, isAlone,
   CLEARANCE_RANGE, CUTBACK_RANGE, CUTBACK_STYLES, DEFAULT_CLEARANCE, DEFAULT_CUTBACK, DEFAULT_LINGUAL_MIN, DEFAULT_OCCLUSAL,
   DEFAULT_SHOULDER, DEFAULT_TIP_RADIUS, DEFAULT_TIP_RADIUS_ANTERIOR_CUTBACK, DEPTH_RANGE, GINGIVAL_SIDES, HEIGHT, LINGUAL_MIN_RANGE, LINGUAL_STYLES, NO_DEPTH,
-  OCCLUSAL_RANGE, SHAPE_LABEL, SHOULDER_RANGE, TIP_RADIUS_RANGE, defaultClearance, defaultTipRadius, family, isLibrary, withShape,
+  OCCLUSAL_RANGE, SHAPE_LABEL, SHOULDER_RANGE, TIP_RADIUS_RANGE, cutbackStyleFor, defaultClearance, defaultTipRadius, family, isLibrary, withShape,
 } from './stumpSpec';
 
 const formatAxis = values => values.map(v => Number(v).toFixed(3)).join(', ');
@@ -18,6 +18,7 @@ const SHAPE_TIP = {
 };
 
 const STYLE_TIP = {
+  auto: '前牙（FDI x1–x3）用舊版：切端的形狀和牙冠外壁的切端比較一致；後牙用等比縮小。',
   scaled: '肩台與軸面和舊版一樣（軸面內縮、每邊往內傾 6°），咬合面改用牙冠自己的咬合面在平面上等比縮進來（高度不縮），再沿插入方向降下，牙尖和溝留在支台齒頂部。縮放比例寫在紀錄裡（植體常見 1.5–2.5 倍，自然牙約 1.2–1.6 倍）。',
   ring: '軸面從 margin 內縮（靠近 margin 的 2 mm 內逐漸收到肩台寬），咬合面沿插入方向內縮，軸面每邊往內傾 6°。不是等距內縮：margin 比牙冠窄很多時（植體），支台齒大半是錐面、牙尖會被切掉。',
 };
@@ -63,7 +64,10 @@ const StumpOptions = ({
     {cutback && <Radio.Group
       className='option-radios'
       value={spec.cutbackStyle}
-      onChange={e => set({ cutbackStyle: e.target.value, cutbackMm: DEFAULT_CUTBACK[e.target.value] })}
+      onChange={e => set({
+        cutbackStyle: e.target.value,
+        cutbackMm: DEFAULT_CUTBACK[cutbackStyleFor({ cutbackStyle: e.target.value }, anterior)],
+      })}
       disabled={disabled}
       options={CUTBACK_STYLES.map(({ value, label }) => ({
         value,
@@ -100,7 +104,7 @@ const StumpOptions = ({
       {cutback && <label>
         軸面內縮（mm）
         <InputNumber min={CUTBACK_RANGE[0]} max={CUTBACK_RANGE[1]} step={0.1} value={spec.cutbackMm}
-          onChange={v => set({ cutbackMm: v ?? DEFAULT_CUTBACK[spec.cutbackStyle] })} disabled={disabled} />
+          onChange={v => set({ cutbackMm: v ?? DEFAULT_CUTBACK[cutbackStyleFor(spec, anterior)] })} disabled={disabled} />
       </label>}
       {cutback && <label>
         咬合面內縮（mm）
