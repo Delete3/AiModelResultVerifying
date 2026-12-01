@@ -446,8 +446,12 @@ class CaseScene {
    * @param {THREE.BufferGeometry|null} tibaseGeometry
    */
   setCustomAbutment(abutmentGeometry, tibaseGeometry = null) {
+    // flatShading: each triangle shown as it is -- the builder welds the mesh and smooths its
+    // normals, which hid the facets QC checks (the shoulder's mesh, 2026-12-01). Display only:
+    // the geometry and the STL download are unchanged.
     this.setSolid('abutment', abutmentGeometry, new THREE.MeshStandardMaterial({
       color: ABUTMENT_COLOR, roughness: 0.35, metalness: 0.15, side: THREE.DoubleSide,
+      flatShading: true,
     }), 2);
     this.setSolid('tibase', tibaseGeometry, new THREE.MeshStandardMaterial({
       color: TIBASE_COLOR, roughness: 0.35, metalness: 0.5, side: THREE.DoubleSide,
