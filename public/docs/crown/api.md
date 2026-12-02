@@ -1,6 +1,6 @@
 # 牙冠設計 API 串接說明
 
-文件版本：2026-11-18 傍晚（PEEK abut 的外壁下緣也整理成一圈）。之前：2026-11-18 下午（支台齒 `mode=stump`：預設多回牙冠外壁、`outputs` 選要哪些檔、收掃描桿的位置與軸向、送回改過的支台齒重做外壁（`stump_shape=supplied`）、回報外壁厚度；外壁下緣整理成一圈）；2026-11-18 呼叫方式改以 **AI 分派器**為主，直連主機的方式移到最後一節「直連主機（舊方式）」；2026-11-18 補上支台齒 `mode=stump` 與無支台齒的 `stump_shape`；2026-11-17 台中也有 `crown_model=heygears`、`occlusal_detail`；2026-11-11 `crown_model=heygears` 換成新版模型，`occlusal_detail=1` 改上 HeyGears 咬合面紋路，舊版暫時保留為 `heygears_v1`；2026-11-04 貼合鄰牙不再留下折痕、新增 `occlusal_detail`；2026-11-03 新增 `crown_model=heygears`。每次 API 更新的內容，見同一處的「更新內容」（changelog.md）。
+文件版本：2026-12-02（支台齒照 QC 修整：齦下深度、尖端圓角、前牙舌側補直、修平順、肩台帶，資料庫支台齒的高度從牙冠定，見「無支台齒與支台齒」；`mode`、一筆多顆、不給齒位由 AI 判、口掃 AI、`auto_orient=false`、指出上下顎檔案放反，兩站都有，見「新功能（2026-12-02 起兩站都有）」；margin AI 換新模型，見「更新內容」）。之前：2026-11-18 傍晚（PEEK abut 的外壁下緣也整理成一圈）；2026-11-18 下午（支台齒 `mode=stump`：預設多回牙冠外壁、`outputs` 選要哪些檔、收掃描桿的位置與軸向、送回改過的支台齒重做外壁（`stump_shape=supplied`）、回報外壁厚度；外壁下緣整理成一圈）；2026-11-18 呼叫方式改以 **AI 分派器**為主，直連主機的方式移到最後一節「直連主機（舊方式）」；2026-11-18 補上支台齒 `mode=stump` 與無支台齒的 `stump_shape`；2026-11-17 台中也有 `crown_model=heygears`、`occlusal_detail`；2026-11-11 `crown_model=heygears` 換成新版模型，`occlusal_detail=1` 改上 HeyGears 咬合面紋路，舊版暫時保留為 `heygears_v1`；2026-11-04 貼合鄰牙不再留下折痕、新增 `occlusal_detail`；2026-11-03 新增 `crown_model=heygears`。每次 API 更新的內容，見同一處的「更新內容」（changelog.md）。
 
 上傳一組上下顎口掃和要做牙冠的牙位（FDI），服務會自動擺正口掃、預測 margin（也可以用你畫好的 margin）、生成牙冠，最後回傳一個 zip。還沒有支台齒的位置（例如植體）也能做牙冠外壁（`no_abutment`），或做支台齒加上面的牙冠外壁（`mode=stump`），也能送回你們改過的支台齒重做牙冠外壁，見「無支台齒與支台齒」。
 
@@ -78,7 +78,7 @@
 
 | 欄位 | 必填 | 說明 |
 |---|---|---|
-| `service` | 是 | 固定 `crown` |
+| `service` | 是 | `crown`（用 `mode` 時可以不送，見「新功能（2026-12-02 起兩站都有）」） |
 | `inputs` | 是 | 口掃、margin、支台齒的網址（下表） |
 | `params` | 是 | 參數，至少要有 `fdi`（下表） |
 | `job_id` | 否 | 你們自己的 id（英數、`_`、`.`、`-`，最多 64 字）；不給就由分派器產生 |
@@ -101,7 +101,7 @@
 
 | 名稱 | 值 | 不帶時 | 說明 |
 |---|---|---|---|
-| `fdi` | 兩位數 FDI（11–48），**必填** | — | 要做牙冠的牙位 |
+| `fdi` | 兩位數 FDI（11–48），**必填** | — | 要做牙冠的牙位（用 `mode` 時可以給清單或不給，見「新功能」） |
 | `mode` | `full`、`margin_only`、`margin_override`、`stump` | `full` | `full`：預測 margin 再生成牙冠。`margin_only`：只預測 margin，不生成牙冠。`margin_override`：用你給的 `margin_pts`，不跑 margin 模型。`stump`：支台齒和上面的牙冠外壁（`outputs` 選要哪些），見「無支台齒與支台齒」 |
 | `all_tooth_numbers` | 例如 `"14,15"` | 空白 | 同一顎所有備牙的牙位（含這一顆），給 margin 模型參考；單顆可不送。`margin_override` 時沒有作用 |
 | `single_arch` | `true`、`false` | `false` | 只送備牙那一顎（另一顎不要給）。對咬用鄰牙高度的平面代替，咬合面不是照真實咬合做的，每顆都會有一則警告 |
@@ -113,6 +113,10 @@
 | `no_abutment` | `true`、`false` | `false` | 還沒有支台齒的位置（例如植體）：要搭配 `mode=margin_override`。服務放一個支台齒再生成牙冠，多回傳 `virtual_prep.ply`；**牙冠只用外表面** |
 | `stump_height_mm`、`stump_shoulder_mm`、`stump_shape`、`insertion_axis`、`stump_clearance_mm`、`cutback_style`、`cutback_mm`、`cutback_occlusal_mm` | 見「無支台齒與支台齒」 | 服務決定 | 只能和 `no_abutment=true` 或 `mode=stump` 一起送 |
 | `outputs`、`implant_position`、`implant_axis` | 見「無支台齒與支台齒」 | 服務決定 | 只能和 `mode=stump` 一起送 |
+| `gingival_depth_buccal_mm`、`gingival_depth_lingual_mm`、`gingival_depth_mesial_mm`、`gingival_depth_distal_mm` | 見「無支台齒與支台齒」 | 0 | 2026-12-02 起。margin 往齦下；能和 `mode=stump` 或 `no_abutment=true` 一起送 |
+| `stump_tip_radius_mm`、`stump_lingual`、`lingual_crown_min_mm`、`stump_smooth`、`stump_shoulder`、`stump_shoulder_radius_mm`、`stump_height_ref`、`stump_crown_top_mm`、`stump_crown_wall_mm`、`stump_lean`、`stump_twist`、`stump_mesial` | 見「無支台齒與支台齒」 | 服務決定 | 2026-12-02 起。支台齒的修整；只能和 `mode=stump` 一起送 |
+| `auto_orient` | `true`、`false` | `true` | 2026-12-02 起。`false`：口掃已經在擺正座標，跳過擺正，見「新功能」 |
+| `on_uncertain` | `continue`、`stop` | `continue` | 2026-12-02 起。用到口掃 AI 的 job：AI 沒把握時要不要停，見「新功能」 |
 
 - **名稱打錯**（例如 `no_abutement`）時，建 job 就回 422 `invalid_request`，`message` 列出不認得的名稱和 `crown` 收的所有名稱；不會被默默忽略。
 - 值不對（例如 `occlusal_detail` 不是 0–2、`mode` 和 `margin_pts` 不搭）由主機檢查：job 會 `failed`，`error.code` 是 `input_rejected`，`message` 是主機的原話。
@@ -243,6 +247,20 @@ HeyGears 的 job 像這樣：
 | `stump_clearance_mm` | `library`、`cutback` | 0.5–3.0（不帶＝1.0） | 和對咬牙至少保留的距離 |
 | `cutback_style` | `cutback` | `scaled`（預設）、`ring` | 其他值 `input_rejected` |
 | `cutback_mm`、`cutback_occlusal_mm` | `cutback` | 0.5–2.5（不帶＝1.0）、0.5–3.0（不帶＝1.8） | 牆內縮多少、咬合面沿插入方向往下降多少（mm） |
+| `gingival_depth_buccal_mm`、`gingival_depth_lingual_mm`、`gingival_depth_mesial_mm`、`gingival_depth_distal_mm` | `mode=stump`（`supplied` 除外）、PEEK abut（`no_abutment`） | −3～0（不帶＝0；負＝往齦下） | 2026-12-02 起。margin 在頰（唇）、舌、近心、遠心往齦下降多少，四個值沿一圈依角度內插（同 Dent Designer 的 Gingival Depth）。支台齒、縫進去的口掃、牙冠沿插入方向一起往下移，牙冠在支台齒上的厚度不變、margin 上方 2 mm 以上形狀不變。`stump.ply` 的開口邊＝降低後的 margin；`margin.json` 的 `sunk` 有降低後的 margin；`manifest.json` 的 `stump.gingival_depth` 記四個值 |
+| `stump_tip_radius_mm` | `mode=stump` 的 `library`、`cutback` | 0–1（不帶＝0.5；前牙 cutback 0.6） | 2026-12-02 起。支台齒凸起的邊、尖端最小的圓角半徑；0＝不修。只削不加，牙冠只會變厚。PEEK abut 送了 `input_rejected` |
+| `stump_lingual` | 同上 | `straight`（預設）、`as_built` | 2026-12-02 起。前牙（牙位第二碼 1–3）舌側凹進去的牆補直；`as_built` 不補 |
+| `lingual_crown_min_mm` | 同上 | 0.3–1.5（不帶＝0.6） | 2026-12-02 起。舌側補直、整體修平順時，牙冠在支台齒上至少留多厚 |
+| `stump_smooth` | 同上 | `true`（預設）、`false` | 2026-12-02 起。最後把整顆支台齒修平順（去掉零點幾 mm 的起伏，1 mm 以上的形狀不動）；`false` 不修 |
+| `stump_shoulder` | 同上 | `band`（預設）、`as_built` | 2026-12-02 起。支台齒最下面約 1 mm 重建成一條平順的肩台帶；`as_built` 照舊 |
+| `stump_shoulder_radius_mm` | `stump_shoulder=band` | 0–1（不帶＝0.6） | 2026-12-02 起。肩台和牆之間的圓角（0＝直角）；肩台太窄的地方自動變小。配 `as_built` 回 `input_rejected` |
+| `stump_height_ref` | `library` | `crown`（`outputs` 有 `crown` 時的預設）、`antagonist` | 2026-12-02 起。支台齒高度怎麼定：`crown`＝長在牙冠裡面（頂端在牙冠頂下方 `stump_crown_top_mm`、牆離牙冠外壁至少 `stump_crown_wall_mm`）；`antagonist`＝照以前長到離對咬 `stump_clearance_mm`。配 `crown` 時送 `stump_height_mm` 是牙冠裡面的高度 |
+| `stump_crown_top_mm`、`stump_crown_wall_mm` | `stump_height_ref=crown` | 0.8–3.0（不帶＝1.5）、0.3–1.5（不帶＝0.6） | 2026-12-02 起。支台齒頂端在牙冠頂下方多少（後牙是整個咬合面）；牙冠在支台齒牆上至少留多厚 |
+| `stump_lean` | `library` | `true`、`false`（不帶：前牙開、後牙關） | 2026-12-02 起。插入方向往牙冠自己的軸傾斜（最多 25°、離咬合方向不超過 40°），支台齒跟著牙冠長、不會穿出唇側。送了 `insertion_axis`（或當成插入方向用的 `implant_axis`）時不會傾斜，再送 `true` 回 `input_rejected` |
+| `stump_twist` | `stump_height_ref=crown` | `true`、`false`（不帶：前牙開、後牙關） | 2026-12-02 起。支台齒頂端繞插入軸轉到和牙冠切端同方向（最多 30°）；軸不變，可以和 `insertion_axis` 一起送。`manifest.json` 的 `stump.in_crown.turn` 記角度或沒轉的原因 |
+| `stump_mesial` | `library` | `contacts`（門牙的預設）、`arch`（其他牙的預設） | 2026-12-02 起。支台齒頂端面向哪條線：`contacts`＝兩顆鄰牙最近點的連線；`arch`＝照以前沿牙弓。缺鄰牙、或連線和牙弓差超過 35° 時用 `arch`，原因寫在 `stump.mesial` |
+
+**支台齒的修整（2026-12-02 起預設就做，`library`、`cutback`）**：依 QC 的回饋，支台齒做好、牙冠做好之後再修：尖端和凸起的邊修圓（`stump_tip_radius_mm`）、前牙舌側凹進去的牆補直（`stump_lingual`）、整顆修平順（`stump_smooth`）、最下面約 1 mm 重建成平順的肩台帶（`stump_shoulder`）；資料庫支台齒（`library`）的高度改成長在牙冠裡面（`stump_height_ref=crown`），前牙的插入方向跟著牙冠傾斜、頂端轉到切端的方向（`stump_lean`、`stump_twist`），門牙面向兩顆鄰牙的連線（`stump_mesial`）；`mode=stump` 的 `stump_clearance_mm` 預設 1.5（PEEK abut 仍是 1.0）。所以同一份輸入的 `stump.ply`、`crown.ply` 和 2026-12-02 以前不同。修整都不會讓牙冠穿進支台齒，也不會讓牙冠薄於 `lingual_crown_min_mm`／`stump_crown_wall_mm`；`manifest.json` 的 `stump.finish`（`tips`、`lingual`、`smooth`、`shoulder`）、`stump.in_crown` 記每一步做了什麼。要以前的形狀：`stump_tip_radius_mm=0`、`stump_lingual=as_built`、`stump_smooth=false`、`stump_shoulder=as_built`、`stump_height_ref=antagonist`、`stump_lean=false`、`stump_mesial=arch`、`stump_clearance_mm=1.0`。齦下深度（`gingival_depth_*`）預設 0，不送就不變。PEEK abut（`no_abutment`）只收齦下深度，其他修整不做。
 
 `mode=stump` 做了牙冠時：
 
@@ -336,7 +354,7 @@ job 失敗（`status` 是 `failed`，看 `error.code`；`GET` 仍然回 200）�
 限制：
 
 - 牙冠模型只學過有支台齒的牙；沒有支台齒的位置請用 `no_abutment=true`（或用 `mode=stump` 先做支台齒）。
-- 每個 job 只做一顆牙冠；牙橋要拆成單顆送。
+- 每個 job 只做一顆牙冠（2026-12-02 起用 `mode` 可以一筆多顆，見「新功能」）；牙橋要拆成單顆送。
 - 每個口掃檔最大 200 MB；`margin_pts` 放文字時最大 64 KB。
 
 ## 速度
@@ -348,14 +366,92 @@ job 失敗（`status` 是 `failed`，看 `error.code`；`GET` 仍然回 200）�
 | `full`（預測 margin＋牙冠） | 約 6.5–7.5 秒 | 擺正 0.4–0.7、margin 約 3、牙冠約 2.5–3、貼合鄰牙約 0.6 秒 |
 | `margin_override`（用你的 margin） | 約 3–5 秒 | 不跑 margin 模型 |
 | `margin_only` | 約 4 秒 | 不生成牙冠 |
-| `stump`（`library`＋牙冠，預設） | 約 4.5 秒（台中約 4.8） | 支台齒約 1 秒、牙冠、貼合鄰牙、厚度檢查 0.1–0.2 秒 |
-| `stump`（`cutback`） | 約 5 秒（台中約 5.1） | 牙冠做一次，支台齒從它內縮 |
+| `stump`（`library`＋牙冠，預設） | 約 4.6 秒（2026-12-02 以前約 4.2） | 支台齒約 0.5 秒、牙冠、貼合鄰牙、長進牙冠約 0.1 秒、修整約 0.4 秒、厚度檢查 0.1–0.2 秒 |
+| `stump`（`cutback`） | 約 5.1 秒（2026-12-02 以前約 4.4） | 牙冠做一次，支台齒從它內縮；修整約 0.5 秒 |
 | `stump`（`supplied`） | 約 4.4 秒（台中約 4.5） | 沿支台齒邊緣切口掃、縫合 0.3–0.9 秒 |
 | `stump`（`library`，`outputs=stump`） | 約 1 秒（台中約 1.2） | 不生成牙冠 |
 
 - `crown_model=heygears` 每顆比 v3 多約 0.2 秒（`heygears_v1` 和 v3 差不多快）；`occlusal_clearance=0.2` 每顆約多 0.3–0.4 秒；`occlusal_detail=1` 每顆約多 0.1 秒（`heygears` 的紋路約 0.4 秒）；`contralateral=true` 每顆約多 2 秒。
 - 經分派器比直連多約 0.3–0.4 秒（主要是把結果放上 S3）。另外要加上你上傳口掃、輪詢與下載結果的時間，主要看口掃大小與你的網路。
 - 每台主機同時做 8 個 job。兩台都忙到雲端能早 10 秒以上做完時，分派器才開雲端：雲端一個 job 約 7–9 秒，開機後的第一個約 17 秒。所以平常都在主機上做，大量同時送的時候才會用到雲端。
+
+## 新功能（2026-12-02 起兩站都有）：`mode`、一筆多顆、不給齒位、口掃 AI
+
+正式站 `https://ai.inteware.com.tw` 和測試站都有（測試站 2026-12-01 起）。上面的寫法（`service: crown`＋`params.mode`、一顆一筆）照收、結果不變，名稱一直保留，不用改。
+
+### 用 `mode` 指定要做到哪一步
+
+| `mode` | 等於以前的 | 做什麼 |
+|---|---|---|
+| `margin` | `params.mode=margin_only` | 擺正 → margin，不做牙冠 |
+| `crown` | `params.mode=full`（有給 `margin_pts` 時是 `margin_override`） | 擺正 → margin（或用你的 margin）→ 牙冠 |
+| `stump` | `params.mode=stump` | 支台齒和上面的牙冠外壁，參數同「無支台齒與支台齒」 |
+| `arch`、`orient`、`sites` | — | 只跑口掃 AI，不做牙冠：判上下顎；判上下顎並回擺正的旋轉；判齒位（每個位置建議做牙冠、植體或橋體） |
+
+- 有 `mode` 時 `service` 可以不送；兩個一起送要對得上。`params.mode` 不用再送，送了要和 `mode` 一致（例如 `mode: crown` 配 `params.mode: stump` 回 422）。
+- 回應多一個 `mode` 欄位。`margin`、`crown`、`stump` 的結果 zip 和參數與上面相同。
+
+### 口掃 AI：`arch`、`orient`、`sites`
+
+```json
+{"mode": "orient", "inputs": {"scans": ["<上傳後的 get_url>", "<另一份>"]}}
+```
+
+- `inputs.scans` 給 1–2 份口掃、不用分上下、順序不限，由 AI 判上下顎；也可以照舊用 `upper_stl_url`、`lower_stl_url` 指定（這時 AI 只檢查）。`sites` 要上下顎各一份。
+- 結果直接放在 job 的 `result`（JSON，不用下載 zip）：每份口掃判成哪一顎（`arch`、`p_upper`、`confident`），`orient`、`sites` 另有轉到擺正座標的旋轉（四元數和 3×3 矩陣），`sites` 有建議的位置（`sites`：每個 `fdi`、`product`＝`crown`／`implant`／`pontic`…）與 `auto_accept`。模型判的值請在畫面上標出來，先讓人確認。
+- **上下顎檔案放反**：用 `upper_stl_url`、`lower_stl_url` 指定、AI 又有把握兩個檔案放反時，`result.pair.swap.suggested` 是 `true`，`warnings` 有 `arch_swapped`。旋轉和 margin、牙冠仍照你給的上下顎做（工單的齒位跟著檔名），服務不會自己對調：請提醒使用者確認。任一份口掃看起來面朝內時改成 `arch_swapped_unsure`、`suggested: false`。一般的牙冠 job 遇到放反照樣有 `arch_mismatch` 警告（和以前一樣）。
+- 跑在 CPU：主機的牙冠名額滿了照樣收，不排在牙冠後面（下面「實測」）。
+
+### 一筆多顆、不給齒位
+
+| `params.fdi` | 做什麼 |
+|---|---|
+| `"26"` | 一顆，和上面完全相同（結果 zip 不變） |
+| `["25", "26"]` 或 `"25,26"` | 這幾顆：一筆 job、同一台主機、一個 zip。1–16 顆，不能重複 |
+| 不給 | **由 AI 判齒位**，在建議做牙冠的每個位置各做一顆；建議的植體、橋體只列出來，還不做。要上下顎兩份口掃 |
+
+- 多顆和不給齒位只用在 `margin`、`crown`（不帶 `margin_pts`）；`stump` 和帶 `margin_pts` 的一次一顆。
+- 不給齒位時，AI 判的所有牙冠位置會當成 `all_tooth_numbers` 送給每一顆。
+- 時間：主機一次做 2 顆，其他排隊，所以 N 顆約是一顆的 N/2 倍。這種 job 只在主機上做，不開雲端。
+
+多顆、不給齒位或用 `scans` 時，結果 zip：
+
+| 檔案 | 內容 |
+|---|---|
+| `crowns/<fdi>/…` | 每一顆的檔案，和一顆一筆的 zip 相同（`crown.ply`、`margin_*.pts`、`manifest.json`…） |
+| `crowns.json` | 摘要（下表），也放在 job 的 `summary` |
+| `scan.json` | 有用到 AI（判上下顎或齒位）時，口掃 AI 的原始回答 |
+
+`crowns.json` 的欄位：`fdi_source`（`input` 你給的、`model` AI 判的）；`arch`（每份口掃判成哪一顎、`p_upper`、`confident`）；`crowns`（每顆的 `fdi`、`arch`、`status`、失敗時的 `error`）；不給齒位時的 `sites`、`sites_confidence`、`auto_accept`；`not_made`（建議了但還不做的位置）；`stopped_at`；`warnings`（每顆的警告前面加 `fdi 26:`）。
+
+- 幾顆失敗、其他成功：job 是 `succeeded`，失敗的列在 `crowns` 和 `warnings`。全部失敗：job `failed`。主機的問題（不是輸入的問題）整筆換一台重做。
+- job 的 `meta.fdi` 是做了的齒位，例如 `"25,26"`。
+
+### AI 判的齒位要先讓人確認
+
+`auto_accept` 目前一律是 `false`：用人確認過的大量病例校正、過了錯誤率的目標以前，AI 判的齒位都要先讓人看過。建議的流程：
+
+1. 送 `mode: sites`（約 1 秒），拿到 AI 建議的齒位。
+2. 在畫面上讓使用者確認或修改。
+3. 送 `mode: crown`，`params.fdi` 帶確認過的清單。
+
+`params.on_uncertain`：`continue`（預設）AI 沒把握也做完，標在 `crowns.json`；`stop` 上下顎沒把握時停在 `arch`，**不給齒位時一律停在 `sites`**，只回 `crowns.json`、`scan.json`，不做牙冠。
+
+### 口掃已經擺正：`auto_orient=false`
+
+`params.auto_orient=false`：口掃已經在擺正座標（門牙＝+Y、上方＝+Z、下顎咬合面朝上，例如用 `mode: orient` 回的旋轉轉好），主機跳過擺正、不檢查上下顎，牙冠就在你送來的座標；省約 0.2–0.5 秒。預設 `true`（照舊自動擺正）。兩台主機和雲端 2026-12-02 起都收。
+
+### 實測（正式站，2026-12-02）
+
+去識別化的測試病例，從分派器本機呼叫：
+
+| 呼叫 | 時間 |
+|---|---|
+| `mode: orient`，兩份口掃，一次一筆 | 中位數 0.51 秒、p90 0.77 秒（舊的擺正 `service: jaw` 同一份 0.75、0.76 秒） |
+| `mode: arch`，一份口掃 | 約 0.5 秒 |
+| `mode: sites`，兩份口掃 | 約 0.9 秒 |
+| 16 顆牙冠同時送（兩台各 8 顆，名額全滿）時每 1.5 秒送一筆 `orient` | 20 筆排隊時間 p90 0.00 秒、最多 0.09 秒；整筆中位數 0.73 秒、p90 0.87 秒（沒有牙冠時 0.78、0.85 秒）。16 顆牙冠全部成功，整筆中位數 17.5 秒 |
+| `mode: crown`，`fdi: ["15","16"]`（測試站，12-01） | 11.3 秒（裡面的 16 和一顆一筆做的逐位元組相同） |
 
 ## 範例程式
 
