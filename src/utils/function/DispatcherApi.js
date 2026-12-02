@@ -19,7 +19,8 @@ const DISPATCHER_BASE = '/api/dispatcher';
 const BOX_LABEL = { 95: '嘉義 5090', 101: '台中 5080', cloud: 'Modal 雲端' };
 const boxLabel = name => BOX_LABEL[name] ?? name ?? '?';
 
-const SERVICE_LABEL = { crown: '牙冠', jaw: '擺正', toothssm: '排牙' };
+// scan: the scan modes (arch, orient, sites; 2026-12-01), on the boxes' CPU.
+const SERVICE_LABEL = { crown: '牙冠', jaw: '擺正', toothssm: '排牙', scan: '口掃 AI' };
 
 /** axios hands an arraybuffer request's error body over as an ArrayBuffer: read it as JSON if it is. */
 const errorBody = error => {
@@ -135,11 +136,13 @@ const summarizeDispatcher = (status, service, route = 'auto') => {
     return { ok: false, text: `分派器（${status.instance}）沒有開放${name}` };
   }
   const boxes = Object.entries(status.workers ?? {}).filter(([, w]) => w.kind === 'box');
-  const ready = boxes.filter(([, w]) => w.state === 'ready' && w.services?.[service] && w.gpu?.ok !== false);
+  // The scan modes run on the CPU, and are taken even while the box's GPU is in trouble.
+  const gpuOk = w => service === 'scan' || w.gpu?.ok !== false;
+  const ready = boxes.filter(([, w]) => w.state === 'ready' && w.services?.[service] && gpuOk(w));
   const parts = boxes.map(([box, w]) => {
     const s = w.services?.[service];
     if (!s) return `${boxLabel(box)} 不接${name}`;
-    const up = w.state === 'ready' && w.gpu?.ok !== false;
+    const up = w.state === 'ready' && gpuOk(w);
     const outside = s.external?.running ? `，外部 ${s.external.running}` : '';
     const lacking = w.unsupported_params?.[service]?.length ? `，沒有 ${w.unsupported_params[service].join('、')}` : '';
     return `${boxLabel(box)} ${up ? '✓' : `✗ ${w.state}`}（${s.running}/${s.cap}${outside}${lacking}）`;

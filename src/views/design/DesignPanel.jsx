@@ -1,7 +1,7 @@
 /* eslint-disable react/prop-types -- props are documented at each component; no prop-types dependency here */
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { Button, Segmented, Select, Tag } from 'antd';
+import { Button, Checkbox, Segmented, Select, Tag, Tooltip } from 'antd';
 
 import Editor from '../../utils/Editor';
 import CaseScene from '../../utils/function/CaseScene';
@@ -12,6 +12,7 @@ import {
   runPipelineJob,
 } from '../../utils/function/EzaiPipelineApi';
 import { classifyScans, describeJawSideError, sideOf } from '../../utils/function/JawSideApi';
+import { runCrownsJob } from '../../utils/function/ScanAiApi';
 import { loadLibraryIndex } from '../../utils/function/peek/peekBase';
 import { loadGeometry } from '../../utils/loader/loadGeometry';
 import { useMarginEditor } from '../../utils/tool/useStores';
@@ -23,9 +24,11 @@ import AbutmentSection from '../stump/AbutmentSection';
 import CaseSection from './CaseSection';
 import CrownDocs from './CrownDocs';
 import CrownOptions from './CrownOptions';
+import CrownsResultView from './CrownsResultView';
 import describeFailure from './describeFailure';
 import MarginSection from './MarginSection';
 import ResultView from './ResultView';
+import ScanAiSection from './ScanAiSection';
 import StumpOptions from './StumpOptions';
 import StumpRecord from './StumpRecord';
 import targetWith from './targetWith';
@@ -80,6 +83,16 @@ const IGNORE_LABEL = {
   crown: '忽略對咬顎，用單顎模式生成（比較用）',
   stump: '忽略對咬顎（不檢查離對咬的距離）',
 };
+
+// A crown's 「齒位」 (api-v2 §11): step 2's one FDI, several in one dispatcher job, or none (the AI's sites).
+const FDI_SCOPES = [
+  { value: 'one', label: '一顆' },
+  { value: 'list', label: '多顆（一個 job）' },
+  { value: 'ai', label: 'AI 判齒位' },
+];
+const FDI_OPTIONS = [1, 2, 3, 4].flatMap(q => [1, 2, 3, 4, 5, 6, 7, 8].map(t => ({ value: q * 10 + t, label: String(q * 10 + t) })));
+const MANY_UNLABELLED_TIP = '不勾：照格子送 upper_stl_url、lower_stl_url。勾：用 inputs.scans 送、不說哪個是上顎，由 AI 判（結果會列出 AI 怎麼判）。';
+const MANY_STOP_TIP = 'on_uncertain=stop：上下顎沒把握時停下；「AI 判齒位」一律停在齒位（校正集過硬目標之前，AI 的齒位都要先確認），只回 AI 的建議、不做牙冠。不勾＝continue：AI 沒把握也做完。';
 
 // A custom abutment as one titanium piece on the implant: a 2-piece Ti-base's chimney seldom fits
 // inside a stump the way it does inside a PEEK crown.
@@ -148,6 +161,12 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
   const [abutEnabled, setAbutEnabled] = useState(true);
   const [abutParams, setAbutParams] = useState({ ...PEEK_DEFAULTS });
   const [abutPart, setAbutPart] = useState(null);
+  // 「齒位」 of a crown through the dispatcher: 'one' (step 2's FDI), 'list' (fdiList, one job), 'ai'.
+  const [fdiScope, setFdiScope] = useState('one');
+  const [fdiList, setFdiList] = useState([]);
+  const [manyUnlabelled, setManyUnlabelled] = useState(false);
+  const [manyStop, setManyStop] = useState(false);
+  const [crownsResult, setCrownsResult] = useState(null);
 
   const peekBuild = useLowerBuild({
     createBuilder: () => new PeekBuilder(),
@@ -216,6 +235,9 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
   const useOcclusalDetail = crownBuilt && occlusalDetail && posterior && Boolean(site.occlusalDetail);
   const useClearance = crownBuilt ? occlusalClearance : null;
   const libraryStumpWanted = product === 'stump' || (product === 'peek' && isLibrary(peekSpec));
+  // Several crowns or the AI's sites: one dispatcher job, AI margins (api-v2 §11).
+  const manyScope = product === 'crown' && fdiScope !== 'one';
+  const dispatcherTarget = targetWith(s => s.dispatcher);
 
   // The insertion arrow: a library stump's axis -- the one that will be sent, or after a job in the
   // natural mode, the one the job used.
@@ -262,6 +284,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
     CaseScene.clearCrown({ silent: true });
     CaseScene.showResultLayers();
     setResult(null);
+    setCrownsResult(null);
   };
 
   // The AI齒位 tab replaces the scans too (its own upload, its 困難案例): a result made from the
@@ -318,6 +341,35 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
     setOcclusalDetail(checked);
     const where = targetWith(s => s.occlusalDetail);
     if (checked && !site.occlusalDetail && where) chooseTarget(where);
+  };
+
+  // Several crowns or the AI's sites need the dispatcher and AI margins: choosing one takes the panel
+  // there. Going between one crown and several puts the result on screen away.
+  const toMany = () => {
+    if (marginSource !== 'ai') {
+      setMarginSource('ai');
+      if (editor.mode !== 'idle') MarginEditor.setEditing(false);
+    }
+    if (!site.dispatcher && dispatcherTarget) chooseTarget(dispatcherTarget);
+  };
+  const chooseScope = value => {
+    if ((value === 'one') !== (fdiScope === 'one')) {
+      dropJob();
+      setError(null);
+    }
+    setFdiScope(value);
+    if (value !== 'one') toMany();
+  };
+
+  // 「口掃 AI」's sites, after a person ticked them: a several-crowns job, on the target they ran on.
+  const takeSites = (fdis, targetKey) => {
+    if (product !== 'crown') chooseProduct('crown');
+    if (fdiScope === 'one') dropJob();
+    setFdiScope('list');
+    setFdiList(fdis);
+    setError(null);
+    toMany();
+    if (targetKey && PIPELINE_TARGETS[targetKey]?.dispatcher) chooseTarget(targetKey);
   };
 
   // After a scan went into a slot (an upload, the AI's sorting, a swap): what was made from the old
@@ -451,8 +503,54 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
     blockers.push(`「${site.label}」還沒有「咬合面細節」：改選「${labelOf(targetWith(s => s.occlusalDetail))}」或取消勾選`);
   }
 
+  // Several crowns or the AI's sites: step 2's FDI and the one-arch option do not apply.
+  const manyBlockers = [];
+  if (manyScope) {
+    if (!site.dispatcher) manyBlockers.push(`多顆、AI 判齒位只經分派器：改選「${labelOf(dispatcherTarget)}」`);
+    if (marginMode !== 'ai') manyBlockers.push('多顆、AI 判齒位只用 AI margin：第 3 步改回 AI');
+    if (fdiScope === 'list' && !fdiList.length) manyBlockers.push('選要做的齒位');
+    if (!scene.hasUpper || !scene.hasLower) manyBlockers.push('上傳上下顎兩份口掃');
+    if (!targetConfigured) manyBlockers.push(`這個實例沒有設定「${site.label}」`);
+    if (model && !site.crownModels?.includes(crownModel)) manyBlockers.push(`「${site.label}」還沒有「${model.label}」牙冠模型`);
+    if (occlusalDetail && !site.occlusalDetail) manyBlockers.push(`「${site.label}」還沒有「咬合面細節」`);
+  }
+  const shownBlockers = manyScope ? manyBlockers : blockers;
+
   const generateMode = product === 'stump' ? PIPELINE_MODES.stump
     : marginMode === 'custom' ? PIPELINE_MODES.marginOverride : PIPELINE_MODES.full;
+
+  const runMany = async () => {
+    setRunning('job');
+    setError(null);
+    setProgress('準備中…');
+    dropJob();
+    CaseScene.resetScanMatrices();
+    CaseScene.clearReferenceRing();
+    const startedAt = performance.now();
+    try {
+      const job = await runCrownsJob({
+        route: site.route,
+        files: CaseScene.files,
+        labelled: !manyUnlabelled,
+        fdis: fdiScope === 'list' ? fdiList : null,
+        allToothFdi,
+        crownModel: model ? crownModel : null,
+        occlusalClearanceMm: occlusalClearance,
+        // The crown service skips the teeth it is not for (anteriors).
+        occlusalDetail: occlusalDetail && Boolean(site.occlusalDetail),
+        onUncertain: manyStop ? 'stop' : 'continue',
+        onStage: setProgress,
+      });
+      job.totalSeconds = (performance.now() - startedAt) / 1000;
+      if (job.merged) await CaseScene.setCrown(job.merged, 'crowns.ply');
+      setCrownsResult(job);
+      setHealth({ ok: true, text: `${site.label} 正常 · Job ${job.view.id}` });
+    } catch (runError) {
+      setError(describeFailure(runError, site));
+    } finally {
+      setRunning(null);
+    }
+  };
 
   const run = async mode => {
     const predicting = mode === PIPELINE_MODES.marginOnly;
@@ -559,8 +657,10 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
 
   const crownOptions = note => <CrownOptions
     site={site}
-    fdi={fdi}
-    prepJaw={prepJaw}
+    // Several crowns have no one FDI: a molar stands in, so 咬合面細節 stays on offer (the crown
+    // service skips the anteriors, and answers a tooth the model has not learnt with v3).
+    fdi={manyScope ? 16 : fdi}
+    prepJaw={manyScope ? null : prepJaw}
     busy={running}
     crownModel={crownModel}
     occlusalClearance={occlusalClearance}
@@ -570,9 +670,11 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
     onClearance={setOcclusalClearance}
     onContralateral={toggleContralateral}
     onDetail={toggleOcclusalDetail}
-    showContralateral={contraOffered}
+    showContralateral={contraOffered && !manyScope}
     note={note}
   />;
+
+  const manyLabel = fdiScope === 'ai' ? '生成牙冠（AI 判齒位）' : `生成 ${fdiList.length || ''} 顆牙冠`;
 
   const stumpOptions = shapes => <StumpOptions
     spec={spec}
@@ -635,6 +737,8 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
       ignoreLabel={IGNORE_LABEL[product === 'stump' ? 'stump' : 'crown']}
     />
 
+    <ScanAiSection scene={scene} busy={running || sorting} target={target} onSwap={swapScans} onUseSites={takeSites} />
+
     <MarginSection
       step={3}
       marginSource={marginMode}
@@ -661,7 +765,50 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
 
     <section className='panel-section'>
       <div className='section-title'><span className='step'>4</span>{meta.settings}</div>
-      {product === 'crown' && crownOptions(null)}
+      {product === 'crown' && <>
+        <div className='sub-title'>齒位</div>
+        <Segmented
+          block
+          value={fdiScope}
+          onChange={chooseScope}
+          disabled={Boolean(running)}
+          options={FDI_SCOPES.map(scope => ({
+            ...scope,
+            label: scope.value === 'one' ? `一顆（FDI ${prepJaw ? fdi : '?'}）` : scope.label,
+          }))}
+        />
+        {fdiScope === 'list' && <Select
+          mode='multiple'
+          allowClear
+          style={{ width: '100%', marginTop: 8 }}
+          placeholder='選齒位（1–16 顆，上下顎都可以）'
+          value={fdiList}
+          onChange={values => setFdiList([...values].sort((a, b) => a - b).slice(0, 16))}
+          options={FDI_OPTIONS}
+          disabled={Boolean(running)}
+        />}
+        {manyScope && <>
+          <p className='panel-note'>
+            經分派器一個 job 做完（api-v2 §11，<code>params.fdi</code> {fdiScope === 'ai' ? '不給' : '給多顆'}），AI margin，
+            全部在同一台主機。正式站一次做 2 顆；eztest 接的測試站一次 1 顆（worker 的 <code>CROWNS_AT_ONCE</code>），N 顆約是一顆的 N 倍時間。
+            {fdiScope === 'ai' && 'AI 在建議做牙冠的每個位置各做一顆；植體、橋體只列出來，還不做。AI 判的齒位要先讓人確認：建議先用上面的「口掃 AI → 判齒位」確認後再做。'}
+          </p>
+          <div className='option-checks'>
+            <Tooltip title={MANY_UNLABELLED_TIP}>
+              <Checkbox checked={manyUnlabelled} onChange={e => setManyUnlabelled(e.target.checked)} disabled={Boolean(running)}>
+                不告訴分派器上下顎（inputs.scans）
+              </Checkbox>
+            </Tooltip>
+            <Tooltip title={MANY_STOP_TIP}>
+              <Checkbox checked={manyStop} onChange={e => setManyStop(e.target.checked)} disabled={Boolean(running)}>
+                沒把握就停（on_uncertain=stop）
+              </Checkbox>
+            </Tooltip>
+          </div>
+        </>}
+        <div className='sub-title'>牙冠</div>
+        {crownOptions(null)}
+      </>}
       {product === 'peek' && <>
         <div className='sub-title'>牙冠底下的支台齒</div>
         {stumpOptions(['virtual', 'library', 'cutback'])}
@@ -690,7 +837,13 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
       {health && <div className={`health-line ${health.ok === false ? 'bad' : health.ok ? 'good' : ''}`}>{health.text}</div>}
 
       <div className='generate-summary'>
-        {product === 'crown' && <Tag>{generateMode === PIPELINE_MODES.full ? 'AI margin（mode=full）' : '自訂 margin（mode=margin_override）'}</Tag>}
+        {product === 'crown' && !manyScope && <Tag>{generateMode === PIPELINE_MODES.full ? 'AI margin（mode=full）' : '自訂 margin（mode=margin_override）'}</Tag>}
+        {manyScope && <>
+          <Tag>AI margin（mode=crown）</Tag>
+          <Tag color='purple'>{fdiScope === 'ai' ? 'AI 判齒位' : `多顆：${fdiList.join('、') || '—'}`}</Tag>
+          {manyUnlabelled && <Tag>inputs.scans</Tag>}
+          {manyStop && <Tag>on_uncertain=stop</Tag>}
+        </>}
         {product === 'peek' && <>
           <Tag>自訂 margin（mode=margin_override）</Tag>
           <Tag color='green'>no_abutment · {SHAPE_LABEL[peekSpec.shape]}</Tag>
@@ -702,9 +855,9 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
         {axisSpec && axisSpec.axisMode !== 'natural' && <Tag color='purple'>插入方向：{AXIS_SOURCE[axisSpec.axisMode]}</Tag>}
         {depthToSend && <Tag color='cyan'>齦下 {depthLabel(depthToSend)} mm</Tag>}
         {finish && <Tag color='volcano'>測試版 pipeline</Tag>}
-        {hasPrep && <Tag color={singleArch ? 'orange' : 'blue'}>{singleArch ? '單顎' : '上下顎'}</Tag>}
-        {useContralateral && <Tag color='purple'>參考對側牙</Tag>}
-        {useOcclusalDetail && <Tag color='cyan'>咬合面細節</Tag>}
+        {hasPrep && !manyScope && <Tag color={singleArch ? 'orange' : 'blue'}>{singleArch ? '單顎' : '上下顎'}</Tag>}
+        {useContralateral && !manyScope && <Tag color='purple'>參考對側牙</Tag>}
+        {(manyScope ? occlusalDetail && site.occlusalDetail : useOcclusalDetail) && <Tag color='cyan'>咬合面細節</Tag>}
         {model && <Tag color='geekblue'>{model.label}</Tag>}
         {useClearance != null && <Tag>咬合間隙 {useClearance} mm</Tag>}
         {product === 'peek' && peekEnabled && <Tag color='gold'>PEEK 下半部：瀏覽器</Tag>}
@@ -715,16 +868,19 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
         size='large'
         block
         loading={running === 'job'}
-        disabled={Boolean(running) || blockers.length > 0}
-        onClick={() => run(generateMode)}
+        disabled={Boolean(running) || shownBlockers.length > 0}
+        onClick={() => (manyScope ? runMany() : run(generateMode))}
       >
-        {meta.action}
+        {manyScope ? manyLabel : meta.action}
       </Button>
-      {blockers.length > 0 && !running && <ul className='blocker-list'>
-        {blockers.map(blocker => <li key={blocker}>{blocker}</li>)}
+      {shownBlockers.length > 0 && !running && <ul className='blocker-list'>
+        {shownBlockers.map(blocker => <li key={blocker}>{blocker}</li>)}
       </ul>}
 
-      <ResultView running={running} progress={progress} error={error} result={result} onEditRing={editResultRing} />
+      {manyScope
+        ? <CrownsResultView running={running} progress={progress} error={error} result={crownsResult} siteLabel={site.label}
+          onUseSites={fdis => { setFdiScope('list'); setFdiList(fdis); }} />
+        : <ResultView running={running} progress={progress} error={error} result={result} onEditRing={editResultRing} />}
       {product === 'stump' && !running && <StumpRecord record={result?.stump ?? null} />}
     </section>
 
