@@ -1,12 +1,33 @@
 # 牙冠設計 API 串接說明
 
-文件版本：2026-12-02（支台齒照 QC 修整：齦下深度、尖端圓角、前牙舌側補直、修平順、肩台帶，資料庫支台齒的高度從牙冠定，見「無支台齒與支台齒」；`mode`、一筆多顆、不給齒位由 AI 判、口掃 AI、`auto_orient=false`、指出上下顎檔案放反，兩站都有，見「新功能（2026-12-02 起兩站都有）」；margin AI 換新模型，見「更新內容」）。之前：2026-11-18 傍晚（PEEK abut 的外壁下緣也整理成一圈）；2026-11-18 下午（支台齒 `mode=stump`：預設多回牙冠外壁、`outputs` 選要哪些檔、收掃描桿的位置與軸向、送回改過的支台齒重做外壁（`stump_shape=supplied`）、回報外壁厚度；外壁下緣整理成一圈）；2026-11-18 呼叫方式改以 **AI 分派器**為主，直連主機的方式移到最後一節「直連主機（舊方式）」；2026-11-18 補上支台齒 `mode=stump` 與無支台齒的 `stump_shape`；2026-11-17 台中也有 `crown_model=heygears`、`occlusal_detail`；2026-11-11 `crown_model=heygears` 換成新版模型，`occlusal_detail=1` 改上 HeyGears 咬合面紋路，舊版暫時保留為 `heygears_v1`；2026-11-04 貼合鄰牙不再留下折痕、新增 `occlusal_detail`；2026-11-03 新增 `crown_model=heygears`。每次 API 更新的內容，見同一處的「更新內容」（changelog.md）。
+文件版本：2026-12-02 晚上（改寫成以新寫法為主：最前面加「改接清單」、使用流程與範例改用 `mode`、上下顎不用先標、一筆多顆；補上 `auto_orient=false` 兩顎要用同一個旋轉、帶座標的參數也要在轉過的座標，`inputs.scans` 不能和 `margin_pts`、`stump_url` 一起送，一筆多顆時 `all_tooth_numbers` 要自己填。API 本身沒有改）。之前：2026-12-02（支台齒照 QC 修整：齦下深度、尖端圓角、前牙舌側補直、修平順、肩台帶，資料庫支台齒的高度從牙冠定，見「無支台齒與支台齒」；`mode`、一筆多顆、不給齒位由 AI 判、口掃 AI、`auto_orient=false`、指出上下顎檔案放反，兩站都有；margin AI 換新模型，見「更新內容」）。之前：2026-11-18 傍晚（PEEK abut 的外壁下緣也整理成一圈）；2026-11-18 下午（支台齒 `mode=stump`：預設多回牙冠外壁、`outputs` 選要哪些檔、收掃描桿的位置與軸向、送回改過的支台齒重做外壁（`stump_shape=supplied`）、回報外壁厚度；外壁下緣整理成一圈）；2026-11-18 呼叫方式改以 **AI 分派器**為主，直連主機的方式移到最後一節「直連主機（舊方式）」；2026-11-18 補上支台齒 `mode=stump` 與無支台齒的 `stump_shape`；2026-11-17 台中也有 `crown_model=heygears`、`occlusal_detail`；2026-11-11 `crown_model=heygears` 換成新版模型，`occlusal_detail=1` 改上 HeyGears 咬合面紋路，舊版暫時保留為 `heygears_v1`；2026-11-04 貼合鄰牙不再留下折痕、新增 `occlusal_detail`；2026-11-03 新增 `crown_model=heygears`。每次 API 更新的內容，見同一處的「更新內容」（changelog.md）。
 
 上傳一組上下顎口掃和要做牙冠的牙位（FDI），服務會自動擺正口掃、預測 margin（也可以用你畫好的 margin）、生成牙冠，最後回傳一個 zip。還沒有支台齒的位置（例如植體）也能做牙冠外壁（`no_abutment`），或做支台齒加上面的牙冠外壁（`mode=stump`），也能送回你們改過的支台齒重做牙冠外壁，見「無支台齒與支台齒」。
 
 **請呼叫 AI 分派器 `https://ai.inteware.com.tw`。** 分派器把每個 job 交給有空的主機：嘉義（RTX 5090）或台中（RTX 5080）；兩台都忙到讓 job 明顯變慢時，再開雲端 GPU（Modal）一起做。你只要記一個網址，排隊、換台、出錯重做都由分派器處理。兩台主機和雲端跑的是同一版程式與模型。
 
 直連主機的網址（`https://ezai2.inteware.com.tw/pipeline`、`https://ezai.inteware.com.tw/pipeline`）在現有呼叫端改接完成以前照常開著、行為不變，但之後只給內部用；**新的串接請不要再用**。
+
+**新的串接、正在改接的呼叫端，請照下一節的「改接清單」做。** 2026-12-02 以前的寫法（`service: crown`＋`params.mode`、一顆一筆、先標好上下顎）照收、結果不變，但用不到下面這些新功能。
+
+## 改接清單（2026-12-02 起）
+
+每一項都寫了怎麼確認接好了，請在測試站（`https://test-ai.inteware.com.tw`）逐項確認。
+
+| # | 以前 | 請改成 | 怎麼確認接好了 |
+|---|---|---|---|
+| 1 | `service: crown`＋`params.mode`（`full`、`margin_only`、`margin_override`、`stump`） | 最上層的 `mode`：`margin`、`crown`、`stump`；不送 `service`、`params.mode`（見「`mode`：指定要做到哪一步」） | 回應有 `mode` 欄位 |
+| 2 | 使用者先標好哪個檔是上顎、哪個是下顎 | 兩份口掃放進 `inputs.scans`（不分上下、順序不限），AI 判上下顎。之後要帶 margin 的 job 照 AI 的答案填 `upper_stl_url`、`lower_stl_url`（見「上下顎不用先標」） | `result.scans[].arch_source`（或 `crowns.json` 的 `arch[].arch_source`）是 `model` |
+| 3 | 擺正：每顎送一筆 `service: jaw`、自己給 `is_upper`，再自己平均兩個四元數 | 一筆 `mode: orient`（或連齒位一起的 `mode: sites`），兩份口掃、不用說上下；`result.pair.rotation` 就是兩顎共用的旋轉（見「口掃 AI」） | `result.pair.rotation` 和你們以前自己平均的四元數只差浮點誤差（`q` 和 `-q` 是同一個旋轉） |
+| 4 | 口掃已經轉到擺正座標，pipeline 還是再擺正一次 | `params.auto_orient: false`，跳過擺正，每顆省 0.2–0.5 秒。**兩顎要用同一個旋轉**，帶座標的參數也要在轉過的座標（見「口掃已經擺正」） | 結果 `manifest.json` 的 `orient.source` 是 `input`、`alignment.json` 是單位矩陣 |
+| 5 | 同一個病例好幾顆牙冠，每顆一筆 | 沒有 margin 的牙一筆送：`params.fdi: ["25", "26"]`，`all_tooth_numbers` 照舊填。帶你們 margin 的牙、PEEK abut、支台齒仍然一顆一筆（見「一筆多顆、不給齒位」） | `crowns.json` 每顆一列；結果 zip 每顆在 `crowns/<fdi>/` |
+| 6 | 結果 zip 只讀最上層的 `crown.ply`、`margin.json`… | 多顆、不給齒位、用 `inputs.scans` 的 job，zip 改成 `crowns/<fdi>/…`＋`crowns.json`，解析程式要分兩種 | 用一筆兩顆的 job 測：兩顆都讀得到 |
+| 7 | 齒位全部由人填 | 可以先送 `mode: sites`（約 1 秒），拿 AI 建議的齒位與產品（牙冠、植體、橋體）預先填好，**讓人確認後**再送（見「AI 判的齒位要先讓人確認」） | 畫面上有確認這一步；`auto_accept` 目前一律 `false` |
+| 8 | 上下顎檔案放反沒有提醒 | 讀 `warnings`：`arch_swapped` 時提醒使用者確認上下顎（見「口掃 AI」） | 測試站把上下顎網址對調送一筆 `mode: orient`，畫面跳出提醒 |
+| 9 | AI 沒把握也照做 | 用到 AI 判斷的 job 送 `params.on_uncertain: stop`：上下顎沒把握時停下、回給人確認 | 沒把握時 `stopped_at` 是 `arch` |
+| 10 | 支台齒形狀要自己修 | `mode: stump`（`library`、`cutback`）2026-12-02 起預設就照 QC 修整，不用送參數；要讓技師調齦下深度就送 `gingival_depth_*`（見「無支台齒與支台齒」） | `manifest.json` 有 `stump.finish` |
+
+第 1–3、5、6 項是建議一定要接的；第 4 項只在你們的口掃本來就轉到擺正座標時才有用；第 7–10 項看你們的畫面要不要用。
 
 ## 經分派器和直連主機的差別
 
@@ -33,7 +54,7 @@
 |---|---|---|
 | `CF-Access-Client-Id` | 你們團隊那把分派器 Service Token 的 Client ID | 每個團隊一把，另外提供，不寫在文件裡。**直連主機用的 token 不能用在分派器** |
 | `CF-Access-Client-Secret` | 同一把的 Client Secret | 另外提供；只放在伺服器端，不要放進瀏覽器程式 |
-| `User-Agent` | 自訂字串，例如 `heygears-integration/1.0` | 程式語言預設的 UA（例如 `Python-urllib/3.x`）會被 Cloudflare 直接回 403 error code: 1010 |
+| `User-Agent` | 自訂字串，例如 `yourteam-integration/1.0` | 程式語言預設的 UA（例如 `Python-urllib/3.x`）會被 Cloudflare 直接回 403 error code: 1010 |
 
 - 沒帶憑證和帶錯憑證都回同一個 403 頁面，所以 403 只代表請求有送到 Cloudflare，不代表網址錯。驗證連線請用 `GET /v2/status`，拿到 200 才算通。
 - 上傳網址、`result_url` 是 S3 的簽名網址，**不用**帶上面的 header；網址本身就是憑證，不要寫進 log。
@@ -42,13 +63,16 @@
 
 ## 使用流程
 
-一顆牙冠就是一個 job：
+一個病例建議這樣送（完整的程式見「範例程式」）：
 
-1. **放口掃**：`POST /v2/uploads`，body `{"filename": "upper.tri.gz"}`，回 `put_url`、`get_url`。15 分鐘內把檔案原樣 `PUT` 到 `put_url`，建 job 時給 `get_url`（1 小時內有效）。上下顎各要一組。
-2. **建 job**：`POST /v2/jobs`，JSON（見「建立 job」），立刻回 202 與 job 狀態，`id` 是 job id。
-3. **等結果**：`GET /v2/jobs/{id}?wait=20`，狀態有變或 20 秒到了就回；一直重複，直到 `status` 是 `succeeded`、`failed` 或 `cancelled`。進行中是 `queued`（排隊）→ `running`。
-4. **拿結果**：`succeeded` 時下載 `result_url`（結果 zip，見「結果 zip」）。網址 1 小時內有效，過期就再 `GET` 一次狀態拿新的。
-5. **刪除**：`DELETE /v2/jobs/{id}`，回 204。口掃是病人資料，用完就刪；沒刪的話，上傳的口掃與結果 24 小時後自動刪除。
+1. **放口掃**：`POST /v2/uploads`，body `{"filename": "scan1.tri.gz"}`，回 `put_url`、`get_url`。15 分鐘內把檔案原樣 `PUT` 到 `put_url`，建 job 時給 `get_url`（1 小時內有效，同一個網址可以給好幾筆 job）。兩份口掃各要一組；檔名不用寫上下顎。
+2. **判上下顎、擺正、建議齒位**：`POST /v2/jobs`，`{"mode": "sites", "inputs": {"scans": ["<get_url 1>", "<get_url 2>"]}}`，約 1 秒，答案直接在 job 的 `result`（見「口掃 AI」）。在畫面上讓使用者確認上下顎和要做的齒位；有 `arch_swapped` 警告時提醒使用者。只要擺正、不要齒位就用 `mode: orient`（約 0.5 秒）。
+3. **建 job 做 margin、牙冠**：`POST /v2/jobs`，照確認過的上下顎填 `upper_stl_url`、`lower_stl_url`。沒有 margin 的牙一筆送：`mode: crown`（只要 margin 用 `mode: margin`），`params.fdi` 帶清單，例如 `["25", "26"]`。用你們的 margin 的牙（例如設計師改過的 margin）、PEEK abut、支台齒一顆一筆：`mode: crown`＋`inputs.margin_pts`，或 `mode: stump`。立刻回 202 與 job 狀態，`id` 是 job id。
+4. **等結果**：`GET /v2/jobs/{id}?wait=20`，狀態有變或 20 秒到了就回；一直重複，直到 `status` 是 `succeeded`、`failed` 或 `cancelled`。進行中是 `queued`（排隊）→ `running`。
+5. **拿結果**：`succeeded` 時下載 `result_url`（結果 zip）。一顆一筆的 zip 見「結果 zip」；多顆的 zip 每顆在 `crowns/<fdi>/`，見「一筆多顆、不給齒位」。網址 1 小時內有效，過期就再 `GET` 一次狀態拿新的。
+6. **刪除**：`DELETE /v2/jobs/{id}`，回 204。口掃是病人資料，用完就刪；沒刪的話，上傳的口掃與結果 24 小時後自動刪除。
+
+第 2 步也可以省掉：第 3 步直接用 `inputs.scans`，由 AI 判上下顎（每筆多約 0.5 秒）。但**帶 margin 的 job 一定要指定上下顎**（`inputs.scans` 不能和 `margin_pts`、`stump_url` 一起送），所以要做 margin 修改的流程，第一筆的答案（`crowns.json` 的 `arch`）請記下來。
 
 口掃：
 
@@ -58,7 +82,7 @@
 
 其他：
 
-- 一顆牙一個 job。同一顎有好幾顆備牙時，每顆各送一個 job（可以同時送），並在 `all_tooth_numbers` 填整顎的備牙牙位（幫助 margin 模型分辨）。
+- 同一個病例有好幾顆沒有 margin 的牙，一筆送（`params.fdi` 給清單）；`all_tooth_numbers` 照舊填所有備牙的牙位（幫助 margin 模型分辨），給清單時不會自動帶。帶 margin 的牙一顆一筆，可以同時送。
 - **重送是安全的**：同一個 `job_id`、同樣的內容（簽名網址的簽名不算內容）再送，拿到的是同一筆；內容不同就取消舊的、換成新的。
 - `job_id` 是每把 Service Token 自己的：別人的 job 查不到（404）。測試站各團隊共用一把 token，`job_id` 請加自己的前綴。
 
@@ -78,9 +102,10 @@
 
 | 欄位 | 必填 | 說明 |
 |---|---|---|
-| `service` | 是 | `crown`（用 `mode` 時可以不送，見「新功能（2026-12-02 起兩站都有）」） |
+| `mode` | 建議 | `margin`、`crown`、`stump`（做 margin、牙冠、支台齒），或 `arch`、`orient`、`sites`（只跑口掃 AI）。見「`mode`：指定要做到哪一步」 |
+| `service` | 否 | 舊寫法：`crown`＋`params.mode`。有 `mode` 時不用送；兩個都沒送＝`crown` |
 | `inputs` | 是 | 口掃、margin、支台齒的網址（下表） |
-| `params` | 是 | 參數，至少要有 `fdi`（下表） |
+| `params` | 是 | 參數（下表）；`margin`、`crown`、`stump` 通常要有 `fdi` |
 | `job_id` | 否 | 你們自己的 id（英數、`_`、`.`、`-`，最多 64 字）；不給就由分派器產生 |
 | `deadline_s` | 否 | 這個 job 最多等幾秒（5–3600，預設 330）；超過就 `failed`（`deadline_exceeded`） |
 | `route` | 否 | 只有測試站：`auto`（預設）、`95`（嘉義）、`101`（台中）、`cloud`。指定的地方現在不能做就馬上回 503 |
@@ -89,38 +114,169 @@
 
 | 名稱 | 說明 |
 |---|---|
-| `upper_stl_url`、`lower_stl_url` | 上、下顎口掃的網址。名稱沿用舊 API：`.tri.gz` 也用這兩個名稱。兩顎都要給，除非 `single_arch=true` |
-| `margin_pts` | margin 檔的**文字內容**（≤64 KB），直接放在 JSON 裡，不用另外上傳。`mode=margin_override` 或 `stump` 時必填（`stump_shape=supplied` 除外），其他模式不能給 |
+| `scans` | 2026-12-02 起。1–2 份口掃網址的 list，**不分上下、順序不限**，由 AI 判上下顎（見「上下顎不用先標」）。和下面的其他名稱**不能一起送**：帶 margin、支台齒的 job 請用 `upper_stl_url`、`lower_stl_url` |
+| `upper_stl_url`、`lower_stl_url` | 上、下顎口掃的網址（已經知道上下顎時用）。名稱沿用舊 API：`.tri.gz` 也用這兩個名稱。兩顎都要給，除非 `single_arch=true` |
+| `margin_pts` | margin 檔的**文字內容**（≤64 KB），直接放在 JSON 裡，不用另外上傳。`mode: crown` 帶了它就是用你的 margin（以前的 `margin_override`）；`mode: stump` 必填（`stump_shape=supplied` 除外）；`mode: margin` 不能給 |
 | `margin_pts_url` | 同上，改用網址（檔名決定格式：`.pts`、`.json`、`.txt`，可加 `.gz`）。和 `margin_pts` 二選一 |
 | `stump_url` | 只配 `mode=stump`＋`stump_shape=supplied`：你們的支台齒，齦線以上、沿 margin 開口，**原始口掃的座標**；檔名決定格式（`.stl`、`.ply`、`.obj`、`.tri`，可加 `.gz`）。上一筆 `mode=stump` 結果的 `stump.ply` 就是這種形狀。開口的邊就是 margin，所以不能再給 `margin_pts` |
 
-- margin 要在**你送來的口掃的座標系**（就是結果裡 `margin_original.pts` 的座標）。
+- margin 要在**你送來的口掃的座標系**（就是結果裡 `margin_original.pts` 的座標）。送 `auto_orient=false` 時就是轉過之後的座標。
 - `.pts` 格式：`BEGIN_<FDI>`、每行 `x y z`、`END_<FDI>`；JSON 可以是 `[[x,y,z], …]`，或之前 job 的 `margin.json`。
 
 `params`（**全部放在 `params` 裡**；值可以是字串、數字或 true／false，`true` 和 `"true"` 一樣）：
 
 | 名稱 | 值 | 不帶時 | 說明 |
 |---|---|---|---|
-| `fdi` | 兩位數 FDI（11–48），**必填** | — | 要做牙冠的牙位（用 `mode` 時可以給清單或不給，見「新功能」） |
-| `mode` | `full`、`margin_only`、`margin_override`、`stump` | `full` | `full`：預測 margin 再生成牙冠。`margin_only`：只預測 margin，不生成牙冠。`margin_override`：用你給的 `margin_pts`，不跑 margin 模型。`stump`：支台齒和上面的牙冠外壁（`outputs` 選要哪些），見「無支台齒與支台齒」 |
-| `all_tooth_numbers` | 例如 `"14,15"` | 空白 | 同一顎所有備牙的牙位（含這一顆），給 margin 模型參考；單顆可不送。`margin_override` 時沒有作用 |
+| `fdi` | 兩位數 FDI（11–48）；`margin`、`crown` 也可以給清單 `["25", "26"]` 或 `"25,26"` | 不給：AI 判齒位（要兩份口掃） | 要做的牙位，見「一筆多顆、不給齒位」。`stump`、帶 margin 的 job 只能一顆 |
+| `mode` | `full`、`margin_only`、`margin_override`、`stump` | `full` | **舊寫法，請改用最上層的 `mode`**（`margin`＝`margin_only`、`crown`＝`full`／帶 margin 時 `margin_override`、`stump`＝`stump`）；兩個都送時要對得上。`full`：預測 margin 再生成牙冠。`margin_only`：只預測 margin，不生成牙冠。`margin_override`：用你給的 `margin_pts`，不跑 margin 模型。`stump`：支台齒和上面的牙冠外壁（`outputs` 選要哪些），見「無支台齒與支台齒」 |
+| `all_tooth_numbers` | 例如 `"14,15"` | 空白（不給 `fdi` 時：AI 判的所有牙冠位置） | 所有備牙的牙位（含這一顆），給 margin 模型參考；單顆可不送。`fdi` 給清單時**不會自動帶**，請照舊填。帶你的 margin 時沒有作用 |
 | `single_arch` | `true`、`false` | `false` | 只送備牙那一顎（另一顎不要給）。對咬用鄰牙高度的平面代替，咬合面不是照真實咬合做的，每顆都會有一則警告 |
 | `contact_fit` | `true`、`false` | `true` | 牙冠穿進鄰牙的那面牆整平、往回推最多 0.3 mm；margin 上方 1 mm 內（牙齦帶）不動。推完還重疊的留給編修並發警告。`false` 回傳模型原樣 |
 | `contralateral` | `true`、`false` | `false` | 只對前牙（牙位第二碼 1–3）：形狀擬合另一側的同名牙，每顆約多 2 秒。不適用時不套用，原因寫在 `warnings` |
 | `crown_model` | `heygears`（`heygears_v1`：舊版，暫時保留） | v3 | 用哪個牙冠模型，見「牙冠模型」 |
 | `occlusal_clearance` | −0.3–1.0（mm） | 不另外留 | 牙冠咬合面和對咬牙之間至少留這個距離。HeyGears 建議 `0.2` |
 | `occlusal_detail` | 0–2 | 不補 | 生成後補回模型磨平的咬合面細節；`1` 是建議值。只對小臼齒、大臼齒，見「咬合面細節」 |
-| `no_abutment` | `true`、`false` | `false` | 還沒有支台齒的位置（例如植體）：要搭配 `mode=margin_override`。服務放一個支台齒再生成牙冠，多回傳 `virtual_prep.ply`；**牙冠只用外表面** |
+| `no_abutment` | `true`、`false` | `false` | 還沒有支台齒的位置（例如植體）：要帶你的 margin（`mode: crown`＋`margin_pts`，舊寫法 `mode=margin_override`）。服務放一個支台齒再生成牙冠，多回傳 `virtual_prep.ply`；**牙冠只用外表面** |
 | `stump_height_mm`、`stump_shoulder_mm`、`stump_shape`、`insertion_axis`、`stump_clearance_mm`、`cutback_style`、`cutback_mm`、`cutback_occlusal_mm` | 見「無支台齒與支台齒」 | 服務決定 | 只能和 `no_abutment=true` 或 `mode=stump` 一起送 |
 | `outputs`、`implant_position`、`implant_axis` | 見「無支台齒與支台齒」 | 服務決定 | 只能和 `mode=stump` 一起送 |
 | `gingival_depth_buccal_mm`、`gingival_depth_lingual_mm`、`gingival_depth_mesial_mm`、`gingival_depth_distal_mm` | 見「無支台齒與支台齒」 | 0 | 2026-12-02 起。margin 往齦下；能和 `mode=stump` 或 `no_abutment=true` 一起送 |
 | `stump_tip_radius_mm`、`stump_lingual`、`lingual_crown_min_mm`、`stump_smooth`、`stump_shoulder`、`stump_shoulder_radius_mm`、`stump_height_ref`、`stump_crown_top_mm`、`stump_crown_wall_mm`、`stump_lean`、`stump_twist`、`stump_mesial` | 見「無支台齒與支台齒」 | 服務決定 | 2026-12-02 起。支台齒的修整；只能和 `mode=stump` 一起送 |
-| `auto_orient` | `true`、`false` | `true` | 2026-12-02 起。`false`：口掃已經在擺正座標，跳過擺正，見「新功能」 |
-| `on_uncertain` | `continue`、`stop` | `continue` | 2026-12-02 起。用到口掃 AI 的 job：AI 沒把握時要不要停，見「新功能」 |
+| `auto_orient` | `true`、`false` | `true` | 2026-12-02 起。`false`：口掃已經在擺正座標，跳過擺正；兩顎要用同一個旋轉，見「口掃已經擺正」 |
+| `on_uncertain` | `continue`、`stop` | `continue` | 2026-12-02 起。用到口掃 AI 的 job（`inputs.scans`、不給 `fdi`、`arch`／`orient`／`sites`）：AI 沒把握時要不要停，見「AI 判的齒位要先讓人確認」 |
 
 - **名稱打錯**（例如 `no_abutement`）時，建 job 就回 422 `invalid_request`，`message` 列出不認得的名稱和 `crown` 收的所有名稱；不會被默默忽略。
 - 值不對（例如 `occlusal_detail` 不是 0–2、`mode` 和 `margin_pts` 不搭）由主機檢查：job 會 `failed`，`error.code` 是 `input_rejected`，`message` 是主機的原話。
 - 其他名稱（`res`、`steps`、`guide`、`frame`、`chamfer`、`shell`、`contact_clearance`、`jaw_samples`）是模型的內部設定，照收但不承諾以後不變，請維持預設；改了以後，結果就和其他客戶的不一樣。
+
+## `mode`、口掃 AI、上下顎不用先標、一筆多顆（2026-12-02 起）
+
+正式站和測試站都有（測試站 2026-12-01 起）。舊寫法（`service: crown`＋`params.mode`、一顆一筆）照收、結果不變。
+
+### `mode`：指定要做到哪一步
+
+| `mode` | 等於以前的 | 做什麼 |
+|---|---|---|
+| `margin` | `params.mode=margin_only` | 擺正 → margin，不做牙冠 |
+| `crown` | `params.mode=full`（有給 `margin_pts` 時是 `margin_override`） | 擺正 → margin（或用你的 margin）→ 牙冠 |
+| `stump` | `params.mode=stump` | 支台齒和上面的牙冠外壁，參數同「無支台齒與支台齒」 |
+| `arch`、`orient`、`sites` | `orient` 取代每顎一筆的 `service: jaw` | 只跑口掃 AI，不做牙冠：判上下顎；判上下顎並回擺正的旋轉；判齒位（每個位置建議做牙冠、植體或橋體） |
+
+- 有 `mode` 時 `service` 不用送；兩個一起送要對得上。`params.mode` 不用再送，送了要和 `mode` 一致（例如 `mode: crown` 配 `params.mode: stump` 回 422）。
+- 回應多一個 `mode` 欄位。`margin`、`crown`、`stump` 只做一顆、口掃用 `upper_stl_url`、`lower_stl_url` 時，結果 zip 和以前完全相同。
+
+### 口掃 AI：`arch`、`orient`、`sites`
+
+```json
+{"mode": "sites", "inputs": {"scans": ["<get_url 1>", "<get_url 2>"]}}
+```
+
+| `mode` | 做什麼 | 口掃 |
+|---|---|---|
+| `arch` | 判上顎還是下顎 | 1–2 份 |
+| `orient` | 上下顎 → 擺正的旋轉；兩顎都有時另回整個病例共用的旋轉 | 1–2 份 |
+| `sites` | 上下顎 → 擺正 → 建議的齒位與產品 | 2 份（上下顎各一） |
+
+- 每個模式的答案都包含前面每一段：`sites` 的答案裡也有上下顎和旋轉，送一筆就夠。
+- 答案直接放在 job 的 `result`（JSON，不用下載 zip）。`deadline_s` 預設 30 秒。
+- 跑在 CPU：主機的牙冠名額滿了照樣收，不排在牙冠後面（見下面「實測」）。
+
+`result` 的欄位：
+
+| 欄位 | 說明 |
+|---|---|
+| `scans` | 每份口掃一列：`input`（在 `inputs.scans` 裡的位置，從 0 開始）、`arch`（`upper`、`lower`）、`arch_source`（`model`＝AI 判的、`input`＝你給的）、`p_upper`、`confident`。`orient`、`sites` 另有 `rotation`：這份口掃自己的擺正旋轉 |
+| `pair` | 兩份口掃時：`upper`、`lower`（哪一份是上顎、哪一份是下顎，值是 `input`）、`confident`。`orient`、`sites` 另有 `rotation`：**整個病例共用的旋轉**（兩顎旋轉的中間值，牙冠 pipeline 自動擺正用的就是它） |
+| `rotation` 的格式 | `quaternion`（`x`、`y`、`z`、`w`）和 3×3 的 `matrix`：`p_擺正 = matrix @ p_原始`（純旋轉，沒有平移） |
+| `sites` | 只有 `sites`：建議做的位置，每個有 `fdi`、`product`（`crown`、`implant`、`pontic`…）、`p` |
+| `sites_confidence`、`auto_accept` | 只有 `sites`：整例的把握；能不能不經人確認直接用（目前一律 `false`） |
+| `warnings` | `arch_mismatch`、`arch_swapped`、`arch_swapped_unsure`、`same_jaw`（見下面）；也會列在 job 的 `warnings` |
+| `models` | 用了哪一版模型，請記下來 |
+| `stopped_at` | `on_uncertain: stop` 而且停下時：`arch`（上下顎沒把握，只回上下顎和把握） |
+
+- 已經知道上下顎時，也可以照舊用 `upper_stl_url`、`lower_stl_url`（可以只給一個）：AI 照樣判一次當檢查，答案照你給的上下顎。
+- **上下顎檔案放反**：用 `upper_stl_url`、`lower_stl_url` 指定、AI 又有把握兩個檔案放反時，`result.pair.swap.suggested` 是 `true`，`warnings` 有 `arch_swapped`。旋轉和 margin、牙冠仍照你給的上下顎做（工單的齒位跟著檔名），服務不會自己對調：請提醒使用者確認。任一份口掃看起來面朝內時改成 `arch_swapped_unsure`、`suggested: false`。一般的牙冠 job 遇到放反照樣有 `arch_mismatch` 警告（和以前一樣）。
+- 模型判的值（`arch_source: model`、`sites`）請在畫面上標出來，先讓人確認。
+
+### 上下顎不用先標：`inputs.scans`
+
+- `margin`、`crown` 的 job 也收 `inputs.scans`（1–2 份、不分上下），由 AI 判上下顎：有給 `fdi` 時只判上下顎（每筆多約 0.5 秒），沒給 `fdi` 時連齒位一起判。
+- **帶 margin（`margin_pts`、`margin_pts_url`）或 `stump_url` 的 job 不收 `inputs.scans`**（建 job 時 422）：請用 `upper_stl_url`、`lower_stl_url`，照 AI 前一次的答案填（`mode: orient`／`sites` 的 `result.pair`，或 `crowns.json` 的 `arch`）。`mode: stump` 一定帶 margin 或支台齒，所以也一樣。
+- 用 `inputs.scans` 的 job，結果 zip 一律是多顆的格式（`crowns/<fdi>/…`＋`crowns.json`），只做一顆也是，見下一節。
+- 只有一顎的口掃時照舊加 `single_arch: true`。
+- **建議的做法**：一個病例先送一筆 `mode: sites`（或 `orient`），在畫面上確認上下顎，之後的 job 都用 `upper_stl_url`、`lower_stl_url`。上下顎只判一次、只讓人確認一次，一顆一筆的結果 zip 也和以前一樣。
+
+### 一筆多顆、不給齒位
+
+| `params.fdi` | 做什麼 |
+|---|---|
+| `"26"` | 一顆，和以前完全相同（用 `upper_stl_url`、`lower_stl_url` 時結果 zip 不變） |
+| `["25", "26"]` 或 `"25,26"` | 這幾顆：一筆 job、同一台主機、一個 zip。1–16 顆，不能重複 |
+| 不給 | **由 AI 判齒位**，在建議做牙冠的每個位置各做一顆；建議的植體、橋體只列出來，還不做。要上下顎兩份口掃 |
+
+- 多顆和不給齒位只用在 `margin`、`crown`（不帶 margin）；`stump` 和帶 margin 的一次一顆。
+- `fdi` 給清單時，`all_tooth_numbers` **不會自動帶**，請照舊填所有備牙的牙位；不給齒位時，AI 判的所有牙冠位置會當成 `all_tooth_numbers` 送給每一顆。
+- 時間：主機一次做 2 顆，其他排隊，所以 N 顆約是一顆的 N/2 倍。這種 job 只在主機上做，不開雲端。
+
+多顆、不給齒位或用 `inputs.scans` 時，結果 zip：
+
+| 檔案 | 內容 |
+|---|---|
+| `crowns/<fdi>/…` | 每一顆的檔案，和一顆一筆的 zip 相同（`crown.ply`、`margin.json`、`margin_*.pts`、`alignment.json`、`manifest.json`…） |
+| `crowns.json` | 摘要（下表），也放在 job 的 `summary` |
+| `scan.json` | 有用到 AI（判上下顎或齒位）時，口掃 AI 的原始回答（格式同上面的 `result`） |
+
+`crowns.json` 的欄位：
+
+| 欄位 | 說明 |
+|---|---|
+| `fdi_source` | `input`（你給的）或 `model`（AI 判的） |
+| `arch` | 每份口掃一列：`input`（在 `inputs.scans` 裡的位置）、`filename`、`arch`（`upper`、`lower`）、`arch_source`、`p_upper`、`confident` |
+| `crowns` | 每顆一列：`fdi`、`arch`、`status`（`succeeded`、`failed`）、失敗時的 `error` |
+| `sites`、`sites_confidence`、`auto_accept` | 不給齒位時：AI 的建議和把握 |
+| `not_made` | 建議了但還不做的位置（植體、橋體） |
+| `stopped_at` | `on_uncertain: stop` 停下時：`arch` 或 `sites` |
+| `warnings` | 同 job 的 `warnings`（每顆的警告前面加 `fdi 26:`） |
+
+- 幾顆失敗、其他成功：job 是 `succeeded`，失敗的列在 `crowns` 和 `warnings`。全部失敗：job `failed`。主機的問題（不是輸入的問題）整筆換一台重做。
+- job 的 `meta.fdi` 是做了的齒位，例如 `"25,26"`。
+- 一筆多顆裡的每一顆，和一顆一筆做出來的逐位元組相同（測試站 2026-12-01 比過）。
+
+### AI 判的齒位要先讓人確認
+
+`auto_accept` 目前一律是 `false`：用人確認過的大量病例校正、過了錯誤率的目標以前，AI 判的齒位都要先讓人看過。建議的流程：
+
+1. 送 `mode: sites`（約 1 秒），拿到 AI 建議的齒位。
+2. 在畫面上讓使用者確認或修改。
+3. 送 `mode: crown`，`params.fdi` 帶確認過的清單。
+
+`params.on_uncertain`：`continue`（預設）AI 沒把握也做完，標在 `crowns.json`；`stop` 上下顎沒把握時停在 `arch`，**不給齒位時一律停在 `sites`**，只回 `crowns.json`、`scan.json`，不做牙冠。用 `inputs.scans` 又沒有先讓人確認上下顎的 job，建議送 `stop`：上下顎判錯時，牙冠會做在錯的那一顎。
+
+### 口掃已經擺正：`auto_orient=false`
+
+`params.auto_orient: false`：主機跳過擺正、不檢查上下顎，margin、牙冠就在你送來的座標；每顆省約 0.2–0.5 秒。預設 `true`（照舊自動擺正）。兩台主機和雲端都收。
+
+只在下面四點**都做到**時才送 `false`：
+
+1. 口掃已經在 ezai 的擺正座標：門牙朝 +Y、上方是 +Z（上顎咬合面朝下、下顎咬合面朝上）。
+2. **兩顎用同一個旋轉**：`mode: orient` 或 `sites` 回的 `result.pair.rotation`，兩顎每個頂點都是 `p_擺正 = matrix @ p_原始`。不要每顎各用自己的旋轉（`result.scans[].rotation`，或舊的 `service: jaw` 一顎一筆的答案）：兩顎的旋轉差幾度，上下顎的咬合關係就跑掉，牙冠的咬合面跟著錯。
+3. 帶座標的參數也在轉過的座標：`margin_pts`、`stump_url` 的支台齒、`insertion_axis`、`implant_axis`、`implant_position`。
+4. 收到的結果也在轉過的座標（`alignment.json` 是單位矩陣，`margin_original.pts` 和 `margin_canonical.pts` 相同）。要回到原始口掃的座標，乘上 `matrix` 的轉置。
+
+- **座標錯了服務不會發現**：margin、牙冠會做錯，而且沒有警告。第一次接的時候請在測試站比一次：同一個病例、同一條 margin，一筆照常送原始口掃（不帶 `auto_orient`），一筆送轉過的口掃和轉過的 margin、`auto_orient: false`；第二筆的牙冠乘上 `matrix` 的轉置後，應該和第一筆幾乎相同（差不到 0.01 mm），差很多就是座標錯了。請用帶 margin 的 job 比：AI 畫的 margin 對極小的數值差很敏感，座標對了也可能畫出另一條品質相同的 margin。
+- `manifest.json` 的 `orient.source` 是 `input`（自動擺正時是 `model`），`timings_ms.jaw_ms` 約 0。
+- 口掃沒轉過、或不確定兩顎是不是用同一個旋轉轉的，請不要送 `false`：照常送原始口掃，服務自己擺正，結果在原始座標。
+
+### 實測（正式站，2026-12-02）
+
+去識別化的測試病例，從分派器本機呼叫：
+
+| 呼叫 | 時間 |
+|---|---|
+| `mode: orient`，兩份口掃，一次一筆 | 中位數 0.51 秒、p90 0.77 秒（舊的擺正 `service: jaw` 一顎一筆，同一份 0.75、0.76 秒） |
+| `mode: arch`，一份口掃 | 約 0.5 秒 |
+| `mode: sites`，兩份口掃 | 約 0.9 秒 |
+| 16 顆牙冠同時送（兩台各 8 顆，名額全滿）時每 1.5 秒送一筆 `orient` | 20 筆排隊時間 p90 0.00 秒、最多 0.09 秒；整筆中位數 0.73 秒、p90 0.87 秒（沒有牙冠時 0.78、0.85 秒）。16 顆牙冠全部成功，整筆中位數 17.5 秒 |
+| `mode: crown`，`fdi: ["15","16"]`（測試站，12-01） | 11.3 秒（裡面的 16 和一顆一筆做的逐位元組相同） |
 
 ## 牙冠模型：`crown_model`
 
@@ -215,7 +371,7 @@ HeyGears 的 job 像這樣：
 
 還沒有支台齒的位置（例如植體）有兩種做法。兩種都**一定要你畫的 margin**（`margin_pts`，畫在牙齦上牙冠或支台齒要落的位置）：沒有支台齒時 margin 模型找不到邊緣線。支台齒還可以**送回你們改過的支台齒，重做牙冠外壁**（`stump_shape=supplied`，這時不給 margin）。
 
-| | PEEK abut：`mode=margin_override`＋`no_abutment=true` | 支台齒＋牙冠外壁：`mode=stump` |
+| | PEEK abut：`mode: crown`＋`margin_pts`＋`no_abutment=true`（舊寫法 `mode=margin_override`） | 支台齒＋牙冠外壁：`mode: stump` |
 |---|---|---|
 | 做什麼 | 在 margin 裡放一個支台齒，再生成牙冠；**牙冠只用外表面**（內側是配合那顆支台齒的），例如給 PEEK 牙冠的上半部 | 沿 margin 把口掃切開，縫進一顆支台齒（abutment 的上半部），再在支台齒上生成牙冠外壁；**牙冠內面由你們做** |
 | 回傳 | `crown.ply`（外壁）、`virtual_prep.ply`（牙冠底下的支台齒） | 由 `outputs` 決定；不帶＝`stump.ply`＋`crown.ply`（`supplied`＝`crown.ply`） |
@@ -271,14 +427,14 @@ HeyGears 的 job 像這樣：
 - **外壁下緣是一圈**（`mode=stump` 有牙冠時，以及 PEEK abut）：服務把下緣的頂點沿 margin 排好順序，下緣不會沿 margin 往回走，也沒有座標完全相同的點，所以用座標焊接（例如 0.0001 mm）之後還是一圈。下緣還在原本那條線上（margin 外約 0.2 mm），只改了順序；每筆約多 0.02 秒。`manifest.json` 的 `stump.crown_rim.result`（PEEK abut 是 `no_abutment.crown_rim.result`）：`clean`（本來就是一圈）、`reseated`（重排過）、`skipped: …`（下緣沒有繞 margin 一圈，例如咬合空間不夠時的退化外殼：原樣回傳並加警告）、`closed`（外壁沒分離出來，見「結果 zip」）。PEEK abut 的外壁拿去放樣到植體（AbutmentLoft）時，不經 `cleanShell` 下緣也是一圈；外壁內部還有很短的邊，`cleanShell` 請照舊留著。
 - `manifest.json` 的 `stump` 也記錄這顆支台齒：形狀、高度與怎麼決定的、離對咬、插入方向（`insertion_axis_original`，原始座標）和它的來源（`axis_source`）、要了哪些檔（`outputs`）；`supplied` 時另有口掃怎麼切、縫合（`cut`、`seam`）。PEEK abut（`no_abutment`）的支台齒記在 `no_abutment`。
 
-範例 `params`：
+範例（`mode` 放在最上層；口掃用 `upper_stl_url`、`lower_stl_url`，這些 job 不收 `inputs.scans`）：
 
-| 要做什麼 | `params` | `inputs` 另外要給 |
-|---|---|---|
-| 支台齒＋牙冠外壁（cutback，沿掃描桿的軸） | `{"fdi": "26", "mode": "stump", "stump_shape": "cutback", "implant_axis": "0.1,-0.2,0.97"}` | `margin_pts` |
-| 只要資料庫支台齒（約 1 秒） | `{"fdi": "26", "mode": "stump", "outputs": "stump"}` | `margin_pts` |
-| 改過的支台齒，重做牙冠外壁 | `{"fdi": "26", "mode": "stump", "stump_shape": "supplied"}` | `stump_url`（不給 margin） |
-| PEEK abut（資料庫支台齒） | `{"fdi": "21", "mode": "margin_override", "no_abutment": true, "stump_shape": "library"}` | `margin_pts` |
+| 要做什麼 | `mode` | `params` | `inputs` 另外要給 |
+|---|---|---|---|
+| 支台齒＋牙冠外壁（cutback，沿掃描桿的軸） | `stump` | `{"fdi": "26", "stump_shape": "cutback", "implant_axis": "0.1,-0.2,0.97"}` | `margin_pts` |
+| 只要資料庫支台齒（約 1 秒） | `stump` | `{"fdi": "26", "outputs": "stump"}` | `margin_pts` |
+| 改過的支台齒，重做牙冠外壁 | `stump` | `{"fdi": "26", "stump_shape": "supplied"}` | `stump_url`（不給 margin） |
+| PEEK abut（資料庫支台齒） | `crown` | `{"fdi": "21", "no_abutment": true, "stump_shape": "library"}` | `margin_pts`（帶了 margin 就是 `margin_override`） |
 
 ## job 狀態
 
@@ -286,18 +442,22 @@ HeyGears 的 job 像這樣：
 
 | 欄位 | 說明 |
 |---|---|
-| `id`、`service` | job id、`crown` |
+| `id`、`service`、`mode` | job id；`crown`（口掃 AI 是 `scan`）；送了 `mode` 時是那個 `mode` |
 | `status` | `queued` → `running` → `succeeded`／`failed`／`cancelled` |
 | `where` | 在哪做：`95`（嘉義）、`101`（台中）、`cloud`（雲端） |
 | `attempts` | 做了幾次。主機出錯會自動換一台重做一次，這時是 2 |
 | `predicted_finish_s` | 還沒做完時，預估還要幾秒 |
 | `timings` | `queued_s`（排隊）、`run_s`（主機上的計算）、`total_s`（建 job 到做完） |
-| `result_url`、`result_bytes`、`result_sha256` | 成功時的結果 zip（S3 簽名網址，1 小時內有效） |
+| `result_url`、`result_bytes`、`result_sha256` | 成功時的結果 zip（S3 簽名網址，1 小時內有效）；`arch`、`orient`、`sites` 沒有 zip |
+| `result` | 只有 `arch`、`orient`、`sites`：口掃 AI 的答案（JSON），見「口掃 AI」 |
+| `summary` | 多顆、不給齒位、用 `inputs.scans` 的牙冠 job：同 zip 裡的 `crowns.json`，見「一筆多顆、不給齒位」 |
 | `meta` | 主機回的摘要：`fdi`、`mode`、`has_crown`（`1`／`0`）、`output_frame`、`warnings`（警告的筆數） |
 | `warnings` | 警告（英文），例如單顎、margin 離口掃太遠、牙冠還和鄰牙重疊、模型改用 v3。有警告不等於失敗，結果還是可以用；請顯示給使用者或記錄下來 |
 | `error` | 失敗時：`code`、`message`、`retryable`（見「錯誤與限制」） |
 
 ## 結果 zip
+
+下表是一顆一筆、口掃用 `upper_stl_url`、`lower_stl_url` 的 zip。多顆、不給齒位、用 `inputs.scans` 的 job，每一顆的這些檔放在 `crowns/<fdi>/` 底下，另有 `crowns.json`，見「一筆多顆、不給齒位」。表裡的「原始口掃」是你送來的口掃的座標；送 `auto_orient=false` 時就是你轉過的座標。
 
 | 檔案 | 座標系 | 內容 |
 |---|---|---|
@@ -312,7 +472,7 @@ HeyGears 的 job 像這樣：
 | `scan_with_stump.ply` | **原始口掃** | 只有 `mode=stump` 且 `outputs` 有 `scan_with_stump`（2026-11-18 以前一律有）：口掃沿 margin 切開、縫上支台齒（共用頂點，沒有縫隙、沒有重疊） |
 | `cutback_crown.ply` | — | 2026-11-18 起**沒有這個檔**：`cutback` 內縮之前的那顆牙冠改成 `crown.ply`（整平鄰接後）送出 |
 
-回傳的牙冠和 margin 都在**你送來的口掃的座標系**，不必另外轉換。
+回傳的牙冠和 margin 都在**你送來的口掃的座標系**，不必另外轉換（`auto_orient=false` 時就是你轉過的座標）。
 
 外壁偶爾分離不出來（第二批 75 例 HeyGears 病例：v3 2 例、HeyGears 1 例，不同病例）。這時 `crown.ply` 是**封閉的整顆牙冠**，`warnings` 有一則 `requested shell=outer but received shell=full; …`，貼合鄰牙（`contact_fit`）也會跳過並另有一則警告。請用這兩則警告判斷，不要假設 `crown.ply` 一定有開口。
 
@@ -336,7 +496,7 @@ HeyGears 的 job 像這樣：
 | 狀態碼 | `code` | 原因 | 怎麼處理 |
 |---|---|---|---|
 | 403 | — | Cloudflare：沒帶或帶錯 Service Token，或用了預設 User-Agent（error code: 1010） | 檢查三個 header |
-| 400、422 | `invalid_request` | JSON 或欄位錯：不認得的參數名稱、一顎口掃都沒給、網址不是 https／不在 `amazonaws.com`／快過期、`margin_pts` 超過 64 KB、`stump_shape=supplied` 沒給 `stump_url` 或又給了 margin、`stump_url` 沒配 `supplied` | 看 `message`，改了再送 |
+| 400、422 | `invalid_request` | JSON 或欄位錯：不認得的參數名稱、一顎口掃都沒給、網址不是 https／不在 `amazonaws.com`／快過期、`margin_pts` 超過 64 KB、`stump_shape=supplied` 沒給 `stump_url` 或又給了 margin、`stump_url` 沒配 `supplied`；`inputs.scans` 又給了其他 `inputs`（例如 `margin_pts`）、`scans` 不是 1–2 個網址、`mode` 和 `params.mode` 對不上、`stump` 或帶 margin 的 job 給了好幾顆或沒給 `fdi`、沒給 `fdi` 或 `sites` 只有一份口掃、`fdi` 清單超過 16 顆或重複 | 看 `message`，改了再送 |
 | 409 | `conflict` | 這個 `job_id` 剛好不能用（很少見） | 換一個 `job_id` |
 | 503 | `no_capacity` | 現在沒有能做這種 job 的地方；回 `Retry-After: 30` | 稍後再送 |
 | 404 | `not_found` | 查詢、刪除的 job 不存在、已刪除，或不是你們的 | — |
@@ -354,7 +514,7 @@ job 失敗（`status` 是 `failed`，看 `error.code`；`GET` 仍然回 200）�
 限制：
 
 - 牙冠模型只學過有支台齒的牙；沒有支台齒的位置請用 `no_abutment=true`（或用 `mode=stump` 先做支台齒）。
-- 每個 job 只做一顆牙冠（2026-12-02 起用 `mode` 可以一筆多顆，見「新功能」）；牙橋要拆成單顆送。
+- 沒有 margin 的牙冠一筆最多 16 顆（見「一筆多顆、不給齒位」）；帶 margin 的牙冠、PEEK abut、支台齒一筆一顆。牙橋要拆成單顆送。
 - 每個口掃檔最大 200 MB；`margin_pts` 放文字時最大 64 KB。
 
 ## 速度
@@ -363,110 +523,35 @@ job 失敗（`status` 是 `failed`，看 `error.code`；`GET` 仍然回 200）�
 
 | 模式 | 一個 job | 說明 |
 |---|---|---|
-| `full`（預測 margin＋牙冠） | 約 6.5–7.5 秒 | 擺正 0.4–0.7、margin 約 3、牙冠約 2.5–3、貼合鄰牙約 0.6 秒 |
-| `margin_override`（用你的 margin） | 約 3–5 秒 | 不跑 margin 模型 |
-| `margin_only` | 約 4 秒 | 不生成牙冠 |
+| `crown`（AI 預測 margin＋牙冠；以前的 `full`） | 約 6.5–7.5 秒 | 擺正 0.4–0.7、margin 約 3、牙冠約 2.5–3、貼合鄰牙約 0.6 秒 |
+| `crown`＋你的 margin（以前的 `margin_override`） | 約 3–5 秒 | 不跑 margin 模型 |
+| `margin`（以前的 `margin_only`） | 約 4 秒 | 不生成牙冠 |
+| `crown`，一筆 N 顆 | 約一顆的 N/2 倍 | 主機一次做 2 顆，其他排隊 |
 | `stump`（`library`＋牙冠，預設） | 約 4.6 秒（2026-12-02 以前約 4.2） | 支台齒約 0.5 秒、牙冠、貼合鄰牙、長進牙冠約 0.1 秒、修整約 0.4 秒、厚度檢查 0.1–0.2 秒 |
 | `stump`（`cutback`） | 約 5.1 秒（2026-12-02 以前約 4.4） | 牙冠做一次，支台齒從它內縮；修整約 0.5 秒 |
 | `stump`（`supplied`） | 約 4.4 秒（台中約 4.5） | 沿支台齒邊緣切口掃、縫合 0.3–0.9 秒 |
 | `stump`（`library`，`outputs=stump`） | 約 1 秒（台中約 1.2） | 不生成牙冠 |
+| `arch`、`orient`、`sites`（口掃 AI） | 主機上約 0.2–0.5 秒；經分派器整筆約 0.5–0.9 秒 | 跑在 CPU，不排在牙冠後面，見「實測」 |
 
 - `crown_model=heygears` 每顆比 v3 多約 0.2 秒（`heygears_v1` 和 v3 差不多快）；`occlusal_clearance=0.2` 每顆約多 0.3–0.4 秒；`occlusal_detail=1` 每顆約多 0.1 秒（`heygears` 的紋路約 0.4 秒）；`contralateral=true` 每顆約多 2 秒。
+- `auto_orient=false` 每顆省掉擺正（約 0.2–0.5 秒）；牙冠 job 用 `inputs.scans` 時多一次判上下顎（約 0.5 秒）。
 - 經分派器比直連多約 0.3–0.4 秒（主要是把結果放上 S3）。另外要加上你上傳口掃、輪詢與下載結果的時間，主要看口掃大小與你的網路。
 - 每台主機同時做 8 個 job。兩台都忙到雲端能早 10 秒以上做完時，分派器才開雲端：雲端一個 job 約 7–9 秒，開機後的第一個約 17 秒。所以平常都在主機上做，大量同時送的時候才會用到雲端。
 
-## 新功能（2026-12-02 起兩站都有）：`mode`、一筆多顆、不給齒位、口掃 AI
-
-正式站 `https://ai.inteware.com.tw` 和測試站都有（測試站 2026-12-01 起）。上面的寫法（`service: crown`＋`params.mode`、一顆一筆）照收、結果不變，名稱一直保留，不用改。
-
-### 用 `mode` 指定要做到哪一步
-
-| `mode` | 等於以前的 | 做什麼 |
-|---|---|---|
-| `margin` | `params.mode=margin_only` | 擺正 → margin，不做牙冠 |
-| `crown` | `params.mode=full`（有給 `margin_pts` 時是 `margin_override`） | 擺正 → margin（或用你的 margin）→ 牙冠 |
-| `stump` | `params.mode=stump` | 支台齒和上面的牙冠外壁，參數同「無支台齒與支台齒」 |
-| `arch`、`orient`、`sites` | — | 只跑口掃 AI，不做牙冠：判上下顎；判上下顎並回擺正的旋轉；判齒位（每個位置建議做牙冠、植體或橋體） |
-
-- 有 `mode` 時 `service` 可以不送；兩個一起送要對得上。`params.mode` 不用再送，送了要和 `mode` 一致（例如 `mode: crown` 配 `params.mode: stump` 回 422）。
-- 回應多一個 `mode` 欄位。`margin`、`crown`、`stump` 的結果 zip 和參數與上面相同。
-
-### 口掃 AI：`arch`、`orient`、`sites`
-
-```json
-{"mode": "orient", "inputs": {"scans": ["<上傳後的 get_url>", "<另一份>"]}}
-```
-
-- `inputs.scans` 給 1–2 份口掃、不用分上下、順序不限，由 AI 判上下顎；也可以照舊用 `upper_stl_url`、`lower_stl_url` 指定（這時 AI 只檢查）。`sites` 要上下顎各一份。
-- 結果直接放在 job 的 `result`（JSON，不用下載 zip）：每份口掃判成哪一顎（`arch`、`p_upper`、`confident`），`orient`、`sites` 另有轉到擺正座標的旋轉（四元數和 3×3 矩陣），`sites` 有建議的位置（`sites`：每個 `fdi`、`product`＝`crown`／`implant`／`pontic`…）與 `auto_accept`。模型判的值請在畫面上標出來，先讓人確認。
-- **上下顎檔案放反**：用 `upper_stl_url`、`lower_stl_url` 指定、AI 又有把握兩個檔案放反時，`result.pair.swap.suggested` 是 `true`，`warnings` 有 `arch_swapped`。旋轉和 margin、牙冠仍照你給的上下顎做（工單的齒位跟著檔名），服務不會自己對調：請提醒使用者確認。任一份口掃看起來面朝內時改成 `arch_swapped_unsure`、`suggested: false`。一般的牙冠 job 遇到放反照樣有 `arch_mismatch` 警告（和以前一樣）。
-- 跑在 CPU：主機的牙冠名額滿了照樣收，不排在牙冠後面（下面「實測」）。
-
-### 一筆多顆、不給齒位
-
-| `params.fdi` | 做什麼 |
-|---|---|
-| `"26"` | 一顆，和上面完全相同（結果 zip 不變） |
-| `["25", "26"]` 或 `"25,26"` | 這幾顆：一筆 job、同一台主機、一個 zip。1–16 顆，不能重複 |
-| 不給 | **由 AI 判齒位**，在建議做牙冠的每個位置各做一顆；建議的植體、橋體只列出來，還不做。要上下顎兩份口掃 |
-
-- 多顆和不給齒位只用在 `margin`、`crown`（不帶 `margin_pts`）；`stump` 和帶 `margin_pts` 的一次一顆。
-- 不給齒位時，AI 判的所有牙冠位置會當成 `all_tooth_numbers` 送給每一顆。
-- 時間：主機一次做 2 顆，其他排隊，所以 N 顆約是一顆的 N/2 倍。這種 job 只在主機上做，不開雲端。
-
-多顆、不給齒位或用 `scans` 時，結果 zip：
-
-| 檔案 | 內容 |
-|---|---|
-| `crowns/<fdi>/…` | 每一顆的檔案，和一顆一筆的 zip 相同（`crown.ply`、`margin_*.pts`、`manifest.json`…） |
-| `crowns.json` | 摘要（下表），也放在 job 的 `summary` |
-| `scan.json` | 有用到 AI（判上下顎或齒位）時，口掃 AI 的原始回答 |
-
-`crowns.json` 的欄位：`fdi_source`（`input` 你給的、`model` AI 判的）；`arch`（每份口掃判成哪一顎、`p_upper`、`confident`）；`crowns`（每顆的 `fdi`、`arch`、`status`、失敗時的 `error`）；不給齒位時的 `sites`、`sites_confidence`、`auto_accept`；`not_made`（建議了但還不做的位置）；`stopped_at`；`warnings`（每顆的警告前面加 `fdi 26:`）。
-
-- 幾顆失敗、其他成功：job 是 `succeeded`，失敗的列在 `crowns` 和 `warnings`。全部失敗：job `failed`。主機的問題（不是輸入的問題）整筆換一台重做。
-- job 的 `meta.fdi` 是做了的齒位，例如 `"25,26"`。
-
-### AI 判的齒位要先讓人確認
-
-`auto_accept` 目前一律是 `false`：用人確認過的大量病例校正、過了錯誤率的目標以前，AI 判的齒位都要先讓人看過。建議的流程：
-
-1. 送 `mode: sites`（約 1 秒），拿到 AI 建議的齒位。
-2. 在畫面上讓使用者確認或修改。
-3. 送 `mode: crown`，`params.fdi` 帶確認過的清單。
-
-`params.on_uncertain`：`continue`（預設）AI 沒把握也做完，標在 `crowns.json`；`stop` 上下顎沒把握時停在 `arch`，**不給齒位時一律停在 `sites`**，只回 `crowns.json`、`scan.json`，不做牙冠。
-
-### 口掃已經擺正：`auto_orient=false`
-
-`params.auto_orient=false`：口掃已經在擺正座標（門牙＝+Y、上方＝+Z、下顎咬合面朝上，例如用 `mode: orient` 回的旋轉轉好），主機跳過擺正、不檢查上下顎，牙冠就在你送來的座標；省約 0.2–0.5 秒。預設 `true`（照舊自動擺正）。兩台主機和雲端 2026-12-02 起都收。
-
-### 實測（正式站，2026-12-02）
-
-去識別化的測試病例，從分派器本機呼叫：
-
-| 呼叫 | 時間 |
-|---|---|
-| `mode: orient`，兩份口掃，一次一筆 | 中位數 0.51 秒、p90 0.77 秒（舊的擺正 `service: jaw` 同一份 0.75、0.76 秒） |
-| `mode: arch`，一份口掃 | 約 0.5 秒 |
-| `mode: sites`，兩份口掃 | 約 0.9 秒 |
-| 16 顆牙冠同時送（兩台各 8 顆，名額全滿）時每 1.5 秒送一筆 `orient` | 20 筆排隊時間 p90 0.00 秒、最多 0.09 秒；整筆中位數 0.73 秒、p90 0.87 秒（沒有牙冠時 0.78、0.85 秒）。16 顆牙冠全部成功，整筆中位數 17.5 秒 |
-| `mode: crown`，`fdi: ["15","16"]`（測試站，12-01） | 11.3 秒（裡面的 16 和一顆一筆做的逐位元組相同） |
-
 ## 範例程式
 
-Python（`pip install requests`），一顆牙冠從上傳到刪除。Service Token 從環境變數讀，不要寫死在程式裡。
+Python（`pip install requests`），一個病例：上傳兩份口掃 → AI 判上下顎、建議齒位 → 沒有 margin 的牙一筆做完 → 設計師改過 margin 的那顆再做一次。Service Token 從環境變數讀，不要寫死在程式裡。
 
 ```python
-import gzip, io, json, os, time, zipfile, requests
+import gzip, io, json, os, zipfile, requests
 
 BASE = "https://ai.inteware.com.tw"          # 測試站：https://test-ai.inteware.com.tw
 H = {"CF-Access-Client-Id": os.environ["AI_CF_CLIENT_ID"],
      "CF-Access-Client-Secret": os.environ["AI_CF_CLIENT_SECRET"],
-     "User-Agent": "heygears-integration/1.0"}
+     "User-Agent": "yourteam-integration/1.0"}
 
 def upload(path, name):
-    """gzip 後放到分派器的 S3，回傳建 job 用的 get_url。"""
+    """gzip 後放到分派器的 S3，回傳建 job 用的 get_url（1 小時內可以給好幾筆 job）。"""
     with open(path, "rb") as f:
         data = gzip.compress(f.read(), compresslevel=6)
     u = requests.post(f"{BASE}/v2/uploads", headers=H, json={"filename": name}, timeout=30)
@@ -475,60 +560,94 @@ def upload(path, name):
     requests.put(u["put_url"], data=data, timeout=300).raise_for_status()   # S3：不帶 H
     return u["get_url"]
 
-# 1. 放口掃
-inputs = {"upper_stl_url": upload("upper.stl", "upper.stl.gz"),
-          "lower_stl_url": upload("lower.stl", "lower.stl.gz"),
-          "margin_pts": open("margin.pts").read()}         # 沒有 margin：拿掉這行，mode 用 full
+def run(body):
+    """建 job，長輪詢到結束，回傳最後的狀態。"""
+    r = requests.post(f"{BASE}/v2/jobs", headers=H, json=body, timeout=60)
+    r.raise_for_status()                     # 422：原因在 r.json()["error"]["message"]
+    job = r.json()["id"]
+    while True:
+        s = requests.get(f"{BASE}/v2/jobs/{job}", headers=H, params={"wait": 20}, timeout=60).json()
+        if s["status"] in ("succeeded", "failed", "cancelled"):
+            break
+    for w in s.get("warnings") or []:
+        print("warning:", w)                 # 請顯示給使用者或記錄下來
+    return s
 
-# 2. 建 job：參數全部放在 params
-r = requests.post(f"{BASE}/v2/jobs", headers=H, timeout=60, json={
-    "service": "crown", "job_id": "case123-36",
-    "inputs": inputs,
-    "params": {"fdi": "36", "mode": "margin_override",
-               "crown_model": "heygears", "occlusal_clearance": 0.2,
-               "occlusal_detail": 1}})                     # 不要 HeyGears：拿掉後三個
-r.raise_for_status()
-job = r.json()["id"]
-
-# 3. 長輪詢
-while True:
-    s = requests.get(f"{BASE}/v2/jobs/{job}", headers=H, params={"wait": 20}, timeout=60).json()
-    if s["status"] in ("succeeded", "failed", "cancelled"):
-        break
-print(s["status"], s.get("where"), s.get("error"), s.get("timings"))
-for w in s.get("warnings") or []:
-    print("warning:", w)
-
-# 4. 下載結果，確認用了哪個模型
-if s["status"] == "succeeded":
+def result_zip(s):
     z = requests.get(s["result_url"], timeout=120)        # S3：不帶 H
-    zf = zipfile.ZipFile(io.BytesIO(z.content))
+    return zipfile.ZipFile(io.BytesIO(z.content))
+
+def delete(s):
+    requests.delete(f"{BASE}/v2/jobs/{s['id']}", headers=H, timeout=60)
+
+# 1. 放口掃：檔名不用寫上下顎
+scans = [upload("scan_a.stl", "scan1.stl.gz"), upload("scan_b.stl", "scan2.stl.gz")]
+
+# 2. AI 判上下顎、擺正、建議齒位（約 1 秒）：答案在 result，不用下載
+s = run({"mode": "sites", "job_id": "case123-sites", "inputs": {"scans": scans}})
+pair = s["result"]["pair"]
+upper, lower = scans[pair["upper"]], scans[pair["lower"]]
+rotation = pair["rotation"]["matrix"]        # 兩顎共用的擺正旋轉：p_擺正 = rotation @ p_原始
+suggested = [str(x["fdi"]) for x in s["result"]["sites"] if x["product"] == "crown"]
+delete(s)
+# ……在畫面上讓使用者確認上下顎（pair["confident"] 是 false、或有 arch_swapped 警告時要提醒）和齒位……
+teeth = suggested                            # 換成使用者確認過的清單
+
+# 3. 沒有 margin 的牙一筆做完
+s = run({"mode": "crown", "job_id": "case123-crowns",
+         "inputs": {"upper_stl_url": upper, "lower_stl_url": lower},
+         "params": {"fdi": teeth, "all_tooth_numbers": ",".join(teeth),
+                    "crown_model": "heygears", "occlusal_clearance": 0.2,
+                    "occlusal_detail": 1}})  # 不要 HeyGears：拿掉後三個
+if s["status"] == "succeeded":
+    zf = result_zip(s)
+    for c in json.loads(zf.read("crowns.json"))["crowns"]:
+        if c["status"] == "succeeded":
+            open(f"crown_{c['fdi']}.ply", "wb").write(zf.read(f"crowns/{c['fdi']}/crown.ply"))
+        else:
+            print("failed:", c["fdi"], c.get("error"))
+else:
+    print(s["status"], s.get("error"))
+delete(s)
+
+# 4. 設計師改過 margin 的那顆：一顆一筆，口掃要指定上下顎（inputs.scans 不能和 margin_pts 一起送）。
+#    get_url 超過 1 小時就重新 upload。
+s = run({"mode": "crown", "job_id": "case123-26-edit",
+         "inputs": {"upper_stl_url": upper, "lower_stl_url": lower,
+                    "margin_pts": open("margin_26.pts").read()},
+         "params": {"fdi": "26", "crown_model": "heygears", "occlusal_clearance": 0.2,
+                    "occlusal_detail": 1}})
+if s["status"] == "succeeded":
+    zf = result_zip(s)                                    # 一顆一筆：檔案在 zip 最上層
     crown = json.loads(zf.read("manifest.json"))["backends"]["crown"]
     print("crown model:", crown.get("model"))              # 後牙應該是 heygears；前牙等是 default
     print("occlusal detail:", crown.get("occlusal_detail"))   # 後牙應該是 applied（34、44 是 skipped: no template for L4）
-    open(f"crown_{job}.ply", "wb").write(zf.read("crown.ply"))
-
-# 5. 刪除
-requests.delete(f"{BASE}/v2/jobs/{job}", headers=H, timeout=60)
+    open("crown_26_edit.ply", "wb").write(zf.read("crown.ply"))
+delete(s)
 ```
 
 curl：
 
 ```bash
-H=(-H "CF-Access-Client-Id: $AI_CF_CLIENT_ID" -H "CF-Access-Client-Secret: $AI_CF_CLIENT_SECRET" -A "heygears-integration/1.0")
+H=(-H "CF-Access-Client-Id: $AI_CF_CLIENT_ID" -H "CF-Access-Client-Secret: $AI_CF_CLIENT_SECRET" -A "yourteam-integration/1.0")
 B=https://ai.inteware.com.tw
 
 curl -s "${H[@]}" $B/v2/status                                          # 200 才算通
-curl -s "${H[@]}" $B/v2/uploads -H "Content-Type: application/json" -d '{"filename": "upper.stl.gz"}'
-curl -s -T upper.stl.gz "<put_url>"                                     # 下顎同樣再做一次
+curl -s "${H[@]}" $B/v2/uploads -H "Content-Type: application/json" -d '{"filename": "scan1.stl.gz"}'
+curl -s -T scan1.stl.gz "<put_url>"                                     # 另一份口掃同樣再做一次
 curl -s "${H[@]}" $B/v2/jobs -H "Content-Type: application/json" -d '{
-  "service": "crown", "job_id": "case123-36",
+  "mode": "sites", "job_id": "case123-sites",
+  "inputs": {"scans": ["<第一份 get_url>", "<第二份 get_url>"]}}'
+curl -s "${H[@]}" "$B/v2/jobs/case123-sites?wait=20"                    # result.pair.upper：哪一份是上顎
+curl -s "${H[@]}" $B/v2/jobs -H "Content-Type: application/json" -d '{
+  "mode": "crown", "job_id": "case123-crowns",
   "inputs": {"upper_stl_url": "<上顎 get_url>", "lower_stl_url": "<下顎 get_url>"},
-  "params": {"fdi": "36", "crown_model": "heygears", "occlusal_clearance": 0.2, "occlusal_detail": 1}}'
-curl -s "${H[@]}" "$B/v2/jobs/case123-36?wait=20"                       # 重複到 succeeded
+  "params": {"fdi": ["25", "26"], "all_tooth_numbers": "25,26"}}'
+curl -s "${H[@]}" "$B/v2/jobs/case123-crowns?wait=20"                   # 重複到 succeeded
 curl -s -o result.zip "<result_url>"
-unzip -p result.zip manifest.json | python3 -c "import sys,json; print(json.load(sys.stdin)['backends']['crown'].get('model'))"
-curl -s "${H[@]}" -X DELETE $B/v2/jobs/case123-36
+unzip -p result.zip crowns.json                                         # 每顆在 crowns/<fdi>/
+curl -s "${H[@]}" -X DELETE $B/v2/jobs/case123-crowns
+curl -s "${H[@]}" -X DELETE $B/v2/jobs/case123-sites
 ```
 
 ## 直連主機（舊方式）
@@ -537,8 +656,9 @@ curl -s "${H[@]}" -X DELETE $B/v2/jobs/case123-36
 
 | 直連主機 | 分派器 |
 |---|---|
-| `POST https://ezai2.inteware.com.tw/pipeline/v1/jobs?job_id=X`，multipart | `POST /v2/jobs`，`{"service": "crown", "job_id": "X", "inputs": {…}, "params": {…}}` |
-| 表單欄位 `fdi`、`mode`、`all_tooth_numbers`、`single_arch`、`contact_fit`、`contralateral`、`no_abutment`、支台齒的欄位 | 原名放進 `params` |
+| `POST https://ezai2.inteware.com.tw/pipeline/v1/jobs?job_id=X`，multipart | `POST /v2/jobs`，`{"mode": "crown", "job_id": "X", "inputs": {…}, "params": {…}}` |
+| 表單欄位 `mode`（`full`、`margin_only`、`margin_override`、`stump`） | 最上層的 `mode`：`crown`（帶 margin 就是 `margin_override`）、`margin`、`stump` |
+| 表單欄位 `fdi`、`all_tooth_numbers`、`single_arch`、`contact_fit`、`contralateral`、`no_abutment`、支台齒的欄位 | 原名放進 `params` |
 | 網址參數 `crown_model`、`occlusal_clearance`、`occlusal_detail` | 原名放進 `params`（不用分表單或網址參數） |
 | 表單欄位 `upper_stl_url`、`lower_stl_url`、`margin_pts_url` | 原名放進 `inputs` |
 | 夾帶檔案 `upper_stl`、`lower_stl` | 不收夾帶：`POST /v2/uploads` 拿上傳網址，建 job 時給 `get_url` |
@@ -547,6 +667,7 @@ curl -s "${H[@]}" -X DELETE $B/v2/jobs/case123-36
 | 輪詢 `GET …/v1/jobs/X`，要送回同一台 | `GET /v2/jobs/X?wait=20`，不用管在哪做 |
 | `GET …/v1/jobs/X/result` | 下載 `result_url`（S3，不用帶 header） |
 | `DELETE …/v1/jobs/X` | `DELETE /v2/jobs/X` |
+| `POST …/jaw/predict`（表單 `file`、`is_upper`），每顎一筆，自己平均兩個旋轉 | 一筆 `mode: orient`，`inputs.scans` 兩份、不用說上下；`result.pair.rotation` 是兩顎共用的旋轉（見「口掃 AI」） |
 | 主嘉義、備台中，自己 `GET /health`、遇到 502／503／504 換台 | 一個網址；換台由分派器做。530 當成連不上 |
 | 429（佇列滿） | 分派器排隊，不回 429 |
 | 422（參數錯）、500 | 參數名稱錯：建 job 時 422；值錯：job `failed`（`input_rejected`）；主機出錯：自動重做一次，再失敗才 `host_failed` |
