@@ -60,6 +60,12 @@ const TANGENT_SMOOTH_RAD = 0.1;
  */
 const MARGIN_STEP_MM = 0.05;
 const MARGIN_SMOOTH_MM = 0.5;
+/**
+ * The margin points move toward a fair profile by at most this much (mm; see the profiles).
+ * 0.2 mm: the slope's deepest dip on job e78672772331 13.6 -> 2.2 degrees, the margin row within
+ * 0.32 mm of the drawn margin on 22 shells (0.3 mm: 0.8 degrees, 0.35 mm; none: 0.16 mm).
+ */
+const MARGIN_FAIR_MM = 0.2;
 /** Rows about this far apart along each profile (mm); at least / at most this many per part. */
 const ROW_SPACING_MM = 0.1;
 const UPPER_ROWS = [4, 16];
@@ -864,18 +870,61 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
   const bottomTangentAt = angles.map(angle => base.sampler.vector(base.tangents, angle).normalize());
   const raisedAt = bottomAt.map((point, c) => point.clone().addScaledVector(bottomTangentAt[c], -boneAvoid));
 
+  // An end direction far off its chord makes a spline loop or wave -- a margin just above a
+  // flat seat: leaving the interface straight up, the profile rises and dips again before the
+  // margin -- so it is turned toward the chord the further off it is, gradually, so that
+  // neighbouring columns agree.
+  let guarded = 0;
+  const chordward = (direction, chord, length, [low, high]) => {
+    const weight = THREE.MathUtils.smoothstep(direction.dot(chord) / length, low, high);
+    return { weight, direction: chord.clone().multiplyScalar((1 - weight) / length).addScaledVector(direction, weight).normalize() };
+  };
+  const towardChord = (direction, chord, length, range) => {
+    const turned = chordward(direction, chord, length, range);
+    if (turned.weight < 1) guarded++;
+    return turned.direction;
+  };
+
+  // The margin points move toward a fair profile. Through the margin exactly, a profile takes
+  // on the shell's last few tenths of a millimetre: where the shell curls out (or in) just
+  // above its rim, the margin sits up to about 0.2 mm off the fair curve from J to the
+  // interface, and the profile's slope dips (or peaks) there -- an S-shaped bulge (job
+  // e78672772331, an upper incisor, -20 to -30 degrees round the axis). So each column's margin
+  // point moves toward the single cubic from J to the interface (the same end directions, no
+  // margin) by MARGIN_FAIR_MM * tanh(offset / MARGIN_FAIR_MM): a small offset almost entirely,
+  // a large one (a margin far from any fair curve) all but MARGIN_FAIR_MM.
+  let fairMove = 0;
+  const steps = 48;
+  const probe = new THREE.Vector3();
+  for (let c = 0; c < columnCount; c++) {
+    const from = columnJ[c];
+    const to = raisedAt[c];
+    const chord = to.clone().sub(from);
+    const length = Math.max(chord.length(), 1e-3);
+    const d0 = chordward(jTangents[c], chord, length, J_CHORD_BLEND).direction.multiplyScalar(length);
+    const d1 = chordward(bottomTangentAt[c], chord, length, BASE_CHORD_BLEND).direction.multiplyScalar(length);
+    const m = marginAt[c];
+    const off = u => hermite(from, d0, to, d1, u, probe).distanceToSquared(m);
+    let best = 0;
+    for (let k = 1; k <= steps; k++) if (off(k / steps) < off(best / steps)) best = k;
+    let lo = Math.max(0, (best - 1) / steps);
+    let hi = Math.min(1, (best + 1) / steps);
+    for (let it = 0; it < 24; it++) {
+      const a = lo + (hi - lo) / 3;
+      const b = hi - (hi - lo) / 3;
+      if (off(a) < off(b)) hi = b; else lo = a;
+    }
+    const offset = m.clone().sub(hermite(from, d0, to, d1, (lo + hi) / 2, probe));
+    const distance = offset.length();
+    if (distance < 1e-6) continue;
+    const move = MARGIN_FAIR_MM * Math.tanh(distance / MARGIN_FAIR_MM);
+    marginAt[c] = m.clone().addScaledVector(offset, -move / distance);
+    fairMove = Math.max(fairMove, move);
+  }
+
   // One clamped cubic spline per column through J, the margin and the (raised) interface rim,
   // parameterised by chord length: the derivative at the margin that makes the curvature
-  // continuous there. An end direction far off its chord makes the spline loop or wave -- a
-  // margin just above a flat seat: leaving the interface straight up, the profile rises and
-  // dips again before the margin -- so it is turned toward the chord the further off it is,
-  // gradually, so that neighbouring columns agree.
-  let guarded = 0;
-  const towardChord = (direction, chord, length, [low, high]) => {
-    const weight = THREE.MathUtils.smoothstep(direction.dot(chord) / length, low, high);
-    if (weight < 1) guarded++;
-    return chord.clone().multiplyScalar((1 - weight) / length).addScaledVector(direction, weight).normalize();
-  };
+  // continuous there.
   const marginDerivative = [];
   const spans = [];
   for (let c = 0; c < columnCount; c++) {
@@ -1065,6 +1114,7 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
       rows: upperRows + lowerRows + collarRows,
       j_height_mm: J_HEIGHT_MM,
       margin_off_mm: marginOff,
+      margin_fair_mm: fairMove,
       guarded,
       j_edge_mm: [Math.min(...jEdges), Math.max(...jEdges)],
       j_move_mm: jMove,
