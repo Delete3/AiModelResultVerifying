@@ -157,7 +157,7 @@ const PeekLowerSection = ({
       showIcon
       message='pipeline 只回外壁；下半部在這裡建置'
       description={<>
-        「新版」從 margin 上方 0.8 mm 起重新放樣到鈦基座介面，接合處與底部比較平順，下緣可能偏離 margin 約 0.1–0.16 mm；
+        「新版」從 margin 上方 0.8 mm 起重新放樣到鈦基座介面，接合處與底部比較平順；下緣往平順的輪廓靠，可能偏離 margin 約 0.2–0.3 mm；
         「AIrDesign 原版」是 airdental 的 <code>AbutmentLoft.js</code>（外壁下緣對齊 margin 再放樣）。
         這裡沒有 scan body，<b>植體位置是估計的</b>；鈦基座可用通用的佔位尺寸，或模型庫的零件。只供看效果，不能拿去製作。
       </>}

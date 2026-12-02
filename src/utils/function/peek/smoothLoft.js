@@ -22,9 +22,10 @@ import { extractBoundaryLoops, toIndexedPositionGeometry, validateOpenShell } fr
  *      micrometres of difference.
  *   3. Each profile is one clamped cubic spline through J, the margin and the interface: it
  *      leaves J along the shell (G1 with it), goes through the drawn margin smoothed along its
- *      length (within about 0.16 mm of it at sharp corners), and enters the interface along its
- *      wall, with the curvature continuous at the margin -- the least-bending curve through
- *      them. An end direction far off its chord is turned toward the chord, gradually.
+ *      length and drawn toward a fair profile (within about 0.32 mm of the drawn margin), and
+ *      enters the interface along its wall, with the curvature continuous at the margin -- the
+ *      least-bending curve through them. An end direction far off its chord is turned toward
+ *      the chord, gradually.
  *   4. Rows about ROW_SPACING_MM apart along each profile. Below the margin, the margin's
  *      detail fades toward the interface: the profiles start from a margin smoothed round the
  *      implant axis (radius and height against angle, so the rings do not shrink) more and
