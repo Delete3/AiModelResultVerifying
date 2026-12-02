@@ -1,6 +1,6 @@
 /* eslint-disable react/prop-types -- props are documented at each component; no prop-types dependency here */
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Checkbox, Progress, Radio, Select, Tag, Tooltip, Upload } from 'antd';
+import { Alert, Button, Checkbox, Input, Progress, Radio, Select, Tag, Tooltip, Upload } from 'antd';
 
 import CaseScene from '../../utils/function/CaseScene';
 import ToothAlignScene from '../../utils/function/ToothAlignScene';
@@ -9,6 +9,7 @@ import {
   V2_SCAN_FORMATS,
   V2_STEPS,
   V2_TARGETS,
+  angleDeg,
   boxLabel,
   bundleScanFile,
   combinationOf,
@@ -16,6 +17,7 @@ import {
   fetchV2Bundle,
   getV2Health,
   isV2Dispatched,
+  parseDirection,
   planMatrix,
   readCrownsZip,
   readV2Bundle,
@@ -47,6 +49,11 @@ const CHART = [[[18, 17, 16, 15, 14, 13, 12, 11], [21, 22, 23, 24, 25, 26, 27, 2
 const FIXED_HELP = '這些牙不旋轉、不平移（矩陣是單位矩陣），其他牙照常排。只送牙冠、或有整顆牙時，收縫會讓鄰牙往固定的牙靠；'
   + '口掃切出的牙冠（沒有整顆牙）只是把固定的牙放回原位。輸入裡沒有的牙會略過並給警告。'
   + '牙位圖：橫線上面是上顎、下面是下顎，病人右側在左邊。';
+// occlusal_up / occlusal_forward (排牙, 2026-12-02): the caller's frame, sent together or not at all.
+const FRAME_HELP = '不指定時，服務從牙冠自己算座標系。指定時用你給的：兩個方向都是送出的口掃（或牙冠）的座標，兩顎時是下顎口掃的座標；'
+  + 'up 從下顎牙指向上顎牙，forward 指向門牙，長度不拘，兩者至少差 45°。和服務從牙冠算的差超過 15° 會照你給的排、加警告；'
+  + '方向相反（超過 90°）會拒絕。只送一顎的封閉牙冠時服務分不出上下，一定要指定。'
+  + '結果的「座標系」那一行可以把這次用的座標系填回來：原樣送回會得到同一個結果。';
 const ABO_ROWS = [
   ['A', '排列'], ['MR', '邊緣嵴'], ['BLI', '頰舌傾斜'], ['OC', '咬合接觸'], ['OR', '咬合關係'],
   ['OJ', '覆蓋'], ['IPC', '鄰接接觸'], ['RA', '牙根平行'], ['ABO7', '總分扣掉 RA'], ['TOTAL', '總分'],
@@ -69,6 +76,8 @@ const FDI_PALETTE = Object.fromEntries([1, 2, 3, 4].flatMap(q => [1, 2, 3, 4, 5,
  * arrangement is plan.json's matrices applied to them (or to the crowns when there are none).
  * Or, input 「只送牙冠」: a zip of crowns already apart, for 排牙 alone; drawn before the job from
  * the zip, and after it from the bundle's merged scan (scan/<jaw>.stl) and labels.
+ * One jaw alone (2026-12-02): one scan, or a zip of one jaw's crowns, makes a one-jaw job; its
+ * frame may be given (occlusal_up, occlusal_forward), and the plan's frame_check can be filled back.
  */
 const ToothAlignV2Panel = () => {
   const caseScene = useCaseScene();
@@ -79,6 +88,8 @@ const ToothAlignV2Panel = () => {
   const [steps, setSteps] = useState(['segment', 'generate', 'align']);
   const [params, setParams] = useState(DEFAULTS);
   const [fixedTeeth, setFixedTeeth] = useState([]);   // FDI numbers, sorted
+  const [frameOn, setFrameOn] = useState(false);      // send occlusal_up / occlusal_forward
+  const [frameText, setFrameText] = useState({ up: '', forward: '' });
   const [reach, setReach] = useState({});
   const [health, setHealth] = useState(null);
   const [running, setRunning] = useState(false);
@@ -111,12 +122,20 @@ const ToothAlignV2Panel = () => {
   // crowns go with 排牙 alone (the service refuses the others: input_not_used)
   const activeSteps = byCrowns ? ['align'] : steps;
   const segments = activeSteps.includes('segment');
-  // b, c, bc take the previous job's bundle: one that has labels, made the same way in
-  const ref = !byCrowns && !segments && result?.status.state === 'succeeded' && result.target === target && result.bundle?.labels.upper
-    ? result : null;
+  // b, c, bc take the previous job's bundle: one that has labels (of one jaw or both), made the same way in
+  const ref = !byCrowns && !segments && result?.status.state === 'succeeded' && result.target === target
+    && Object.keys(result.bundle?.labels ?? {}).length ? result : null;
   const combination = combinationOf(activeSteps);
   const conflict = activeSteps.includes('align') && activeSteps.includes('generate') && params.root === 'none';
   const crownsReady = Boolean(crowns && !crowns.info.problems.length);
+  const scanJaws = ['upper', 'lower'].filter(jaw => files[jaw]);
+  const frameUp = parseDirection(frameText.up);
+  const frameForward = parseDirection(frameText.forward);
+  const frameApart = frameUp && frameForward ? angleDeg(frameUp, frameForward) : null;
+  const frameProblem = !frameOn ? null
+    : !frameUp || !frameForward ? 'occlusal_up 和 occlusal_forward 都要填三個數字（不能全是 0），例如 0, 0, 1'
+      : frameApart < 45 || frameApart > 135 ? `兩個方向只差 ${Math.min(frameApart, 180 - frameApart).toFixed(1)}°：至少要差 45°（服務會回 invalid_params）`
+        : null;
   // the teeth the next job's input has, when known (crowns zip, or the bundle it chains from): the chart dims the rest
   const knownTeeth = byCrowns
     ? (crowns ? new Set(['upper', 'lower'].flatMap(jaw => crowns.info.teeth[jaw].map(t => Number(t.fdi)))) : null)
@@ -139,7 +158,7 @@ const ToothAlignV2Panel = () => {
     return false;
   };
   const takeCaseScans = () => {
-    const next = { upper: CaseScene.files.upper, lower: CaseScene.files.lower };
+    const next = { upper: CaseScene.files.upper ?? null, lower: CaseScene.files.lower ?? null };
     setFiles(next);
     setResult(null);
     setError(null);
@@ -154,6 +173,9 @@ const ToothAlignV2Panel = () => {
     setResult(null);
     setError(null);
     setFixedTeeth([]);
+    // a frame is in the coordinates of the scans it was given for
+    setFrameOn(false);
+    setFrameText({ up: '', forward: '' });
   };
 
   const switchMode = next => {
@@ -236,8 +258,12 @@ const ToothAlignV2Panel = () => {
       setError(crowns ? '牙冠 zip 有問題，服務會拒絕：見上面的紅字' : '先選牙冠 zip');
       return;
     }
-    if (segments && (!files.upper || !files.lower)) {
-      setError('上下顎口掃都要選');
+    if (segments && !files.upper && !files.lower) {
+      setError('至少選一顎的口掃（只選一顎就是單顎）');
+      return;
+    }
+    if (steps.includes('align') && frameProblem) {
+      setError(`指定座標系：${frameProblem}`);
       return;
     }
     setRunning(true);
@@ -247,6 +273,10 @@ const ToothAlignV2Panel = () => {
     const sent = Object.fromEntries(Object.entries(params).filter(([key, value]) =>
       steps.includes(PARAMS[key].step) && value !== DEFAULTS[key]));
     if (steps.includes('align') && fixedTeeth.length) sent.fixed_teeth = fixedTeeth;
+    if (steps.includes('align') && frameOn) {
+      sent.occlusal_up = frameUp;
+      sent.occlusal_forward = frameForward;
+    }
     try {
       const submitted = await submitV2Job({
         target, steps, params: sent, scans: segments ? files : null, ref: ref?.id,
@@ -336,7 +366,16 @@ const ToothAlignV2Panel = () => {
   };
   const debris = jaw => (bundle?.labels?.[jaw] ? bundle.labels[jaw].reduce((n, l) => n + (l === 254), 0) : 0);
   const teethSet = jaw => new Set((bundle?.teeth ?? []).filter(t => t.jaw === jaw).map(t => t.fdi));
-  const caseReady = Boolean(caseScene.hasUpper && caseScene.hasLower);
+  const caseReady = Boolean(caseScene.hasUpper || caseScene.hasLower);
+  // the job's jaws (the bundle's manifest): one when its inputs had one jaw only
+  const jobJaws = bundle?.manifest?.jaws ? ['upper', 'lower'].filter(jaw => bundle.manifest.jaws[jaw]) : null;
+  const oneJaw = jobJaws?.length === 1 ? jobJaws[0] : null;
+  const frameCheck = plan?.frame_check;
+  const round3 = v => v.map(x => x.toFixed(3)).join(', ');
+  const fillFrame = () => {
+    setFrameOn(true);
+    setFrameText({ up: frameCheck.up.join(', '), forward: frameCheck.forward.join(', ') });
+  };
 
   return <div className='direct-panel toothseg-panel'>
     <p className='panel-note'>
@@ -346,12 +385,14 @@ const ToothAlignV2Panel = () => {
       畫面上的分牙、牙齒、排牙都是從結果包畫的：標記照面切開畫面上的口掃，排牙＝plan.json 的矩陣套在牙齒（沒有整顆牙時套在牙冠）上。
       手上已經是分開的牙冠時，輸入選「只送牙冠」：一個 zip、每顆牙一個檔，只排牙（c）。
       排牙時可以在牙位圖上點選「固定牙齒」（<code>fixed_teeth</code>）：那幾顆不旋轉、不平移，其他牙照常排。
+      只有一顎的口掃（或牙冠）也可以：只送那一顎就是單顎，三個步驟都只做那一顎，排牙沒有考慮咬合。
+      排牙的座標系可以自己指定（<code>occlusal_up</code>、<code>occlusal_forward</code>），不指定就由服務從牙冠算。
     </p>
 
     <ToothSsmDocs />
 
     <section className='panel-section'>
-      <div className='section-title'><span className='step'>1</span>{byCrowns ? '分開的牙冠' : '上下顎口掃'}</div>
+      <div className='section-title'><span className='step'>1</span>{byCrowns ? '分開的牙冠' : '口掃（上下顎，或只有一顎）'}</div>
       <Radio.Group size='small' value={mode} disabled={running} onChange={e => switchMode(e.target.value)}>
         <Radio.Button value='scans'>口掃</Radio.Button>
         <Radio.Button value='crowns'>只送牙冠（zip，只排牙）</Radio.Button>
@@ -359,7 +400,8 @@ const ToothAlignV2Panel = () => {
       {byCrowns ? <>
         <p className='panel-note'>
           一個 zip，每顆牙一個檔，檔名是牙位：例如 <code>11.stl</code>、<code>upper/11.stl</code>、<code>tooth_11.ply</code>（.stl .ply .obj .tri，可加 .gz）。
-          兩顎都要、單位 mm、兩顎在咬合位置；開口或封閉的牙冠都可以，不要帶牙根。服務把每顎的牙冠合成一個網格、每個面標上牙位，接著排牙（c）。
+          一顎或兩顎都可以（只有一顎就是單顎排牙），單位 mm，兩顎都有時要在咬合位置；開口或封閉的牙冠都可以，不要帶牙根。
+          只有一顎的封閉牙冠，服務分不出上下，要在下面「指定座標系」。服務把每顎的牙冠合成一個網格、每個面標上牙位，接著排牙（c）。
         </p>
         <Upload accept='.zip' showUploadList={false} beforeUpload={pickCrowns} disabled={running}>
           <Button block size='small' type={crowns ? 'primary' : 'default'} title={crowns?.file.name}>
@@ -367,7 +409,7 @@ const ToothAlignV2Panel = () => {
           </Button>
         </Upload>
         {crowns && <div className='toothseg-summary'>
-          {['upper', 'lower'].map(jaw => <div key={jaw} className='health-line'>
+          {['upper', 'lower'].filter(jaw => crowns.info.teeth[jaw].length).map(jaw => <div key={jaw} className='health-line'>
             <b>{JAW_NAME[jaw]}</b> {crowns.info.teeth[jaw].length} 顆：{crowns.info.teeth[jaw].map(t => <span key={t.fdi} style={{ marginRight: 6 }}>
               <span className='fdi-swatch' style={{ background: palette[t.fdi] ?? '#ccc' }} />{t.fdi}
             </span>)}
@@ -390,9 +432,12 @@ const ToothAlignV2Panel = () => {
           </Upload>
         </div>)}
       </div>
+      {scanJaws.length === 1 && <div className='health-line'>
+        只有{JAW_NAME[scanJaws[0]]}：單顎。分牙不對齊咬合，排牙沒有考慮另一顎（結果會有 <code>align.one_jaw</code> 提示），ABO 沒有咬合的項目。
+      </div>}
       <div className='button-row'>
-        <Tooltip title={caseReady ? [caseScene.upperName, caseScene.lowerName].join(' + ') : '牙冠設計分頁還沒有載入上下顎口掃'}>
-          <Button size='small' disabled={running || !caseReady} onClick={takeCaseScans}>使用牙冠設計分頁的上下顎</Button>
+        <Tooltip title={caseReady ? [caseScene.upperName, caseScene.lowerName].filter(Boolean).join(' + ') : '牙冠設計分頁還沒有載入口掃'}>
+          <Button size='small' disabled={running || !caseReady} onClick={takeCaseScans}>使用牙冠設計分頁的口掃</Button>
         </Tooltip>
         <Button size='small' disabled={running} onClick={clearAll}>全部清除</Button>
       </div>
@@ -418,10 +463,12 @@ const ToothAlignV2Panel = () => {
       </div>
       <div className='health-line'>
         輸入：{byCrowns
-          ? (crownsReady ? `牙冠 zip（inputs.crowns，上顎 ${crowns.info.teeth.upper.length} 顆、下顎 ${crowns.info.teeth.lower.length} 顆）：只送牙冠時只能排牙`
+          ? (crownsReady ? `牙冠 zip（inputs.crowns，上顎 ${crowns.info.teeth.upper.length} 顆、下顎 ${crowns.info.teeth.lower.length} 顆${
+            !crowns.info.teeth.upper.length || !crowns.info.teeth.lower.length ? '，單顎' : ''}）：只送牙冠時只能排牙`
             : <span className='bad'>先在上面選一個沒有紅字的牙冠 zip</span>)
           : segments
-            ? '上下顎口掃'
+            ? (scanJaws.length ? `${scanJaws.map(jaw => JAW_NAME[jaw]).join('、')}口掃${scanJaws.length === 1 ? '（單顎）' : ''}`
+              : <span className='bad'>先在上面選口掃（一顎或兩顎）</span>)
             : ref ? `上一筆的結果包（job:${ref.id}，組合 ${ref.status.combination ?? combinationOf(ref.steps)}）`
               : <span className='bad'>沒勾分牙時要用上一筆的結果：先在同一台主機跑一筆有分牙的 job</span>}
       </div>
@@ -455,9 +502,23 @@ const ToothAlignV2Panel = () => {
           </div>)}
         </div>)}
       </div>}
+      {activeSteps.includes('align') && <div className='frame-input' style={{ margin: '6px 0' }}>
+        <Checkbox checked={frameOn} disabled={running} onChange={e => setFrameOn(e.target.checked)}>
+          <Tooltip title={FRAME_HELP}><span style={{ borderBottom: '1px dashed #999', cursor: 'help' }}>指定座標系</span></Tooltip>
+          （<code>occlusal_up</code>、<code>occlusal_forward</code>）{frameOn ? '' : '：不指定，服務從牙冠算（預設）'}
+        </Checkbox>
+        {frameOn && <div className='field-row'>
+          {[['up', 'occlusal_up（往上顎）', '例如 0, 0, 1'], ['forward', 'occlusal_forward（往門牙）', '例如 0, 1, 0']].map(([key, label, hint]) => <label key={key}>
+            {label}
+            <Input size='small' value={frameText[key]} placeholder={hint} disabled={running}
+              onChange={e => setFrameText(prev => ({ ...prev, [key]: e.target.value }))} />
+          </label>)}
+        </div>}
+        {frameProblem && <div className='health-line bad'>{frameProblem}</div>}
+      </div>}
       {conflict && <div className='health-line bad'>牙根選「不接牙根」時不能排牙：服務會回 conflicting_params</div>}
       <div className='button-grid'>
-        <Button type='primary' loading={running} disabled={!activeSteps.length || (byCrowns ? !crownsReady : !segments && !ref)} onClick={run}>
+        <Button type='primary' loading={running} disabled={!activeSteps.length || (byCrowns ? !crownsReady : segments ? !scanJaws.length : !ref)} onClick={run}>
           執行 {combination ? `${combination}（${V2_STEPS.filter(s => activeSteps.includes(s.key)).map(s => s.label).join('→')}）` : ''}
         </Button>
         <Button disabled={running} onClick={checkHealth}>檢查排牙 API</Button>
@@ -473,6 +534,7 @@ const ToothAlignV2Panel = () => {
       <div className='toothseg-timing'>
         <Tag>{V2_TARGETS[result.target].label}{isV2Dispatched(result.target) && status.where ? ` → ${boxLabel(status.where)}${status.attempts > 1 ? `（第 ${status.attempts} 次）` : ''}` : ''}</Tag>
         <Tag>組合 {status.combination ?? combinationOf(result.steps)}</Tag>
+        {oneJaw && <Tag color='gold'>只有{JAW_NAME[oneJaw]}（單顎）</Tag>}
         {result.timing.upload != null && result.timing.sentMb > 0 && <Tag>上傳 {fmt(result.timing.upload)}（{result.timing.sentMb.toFixed(1)} MB）</Tag>}
         {Object.entries(summary?.steps_s ?? {}).filter(([k]) => STEP_NAME[k]).map(([k, s]) => <Tag key={k}
           color={{ segment: 'blue', generate: 'magenta', align: 'purple' }[k]}>{STEP_NAME[k]} {fmt(s)}</Tag>)}
@@ -500,8 +562,21 @@ const ToothAlignV2Panel = () => {
       {warnings.length > 0 && <Alert className='section-alert' type='warning' showIcon message={
         <ul className='warning-list'>{warnings.map(w => <li key={w}>{w}</li>)}</ul>} />}
 
+      {frameCheck?.up && frameCheck?.forward && <div className='health-line'>
+        <Tooltip title={[frameCheck.method, frameCheck.vs_computed?.computed_from && `比對：${frameCheck.vs_computed.computed_from}`,
+          frameCheck.warning].filter(Boolean).join('；')}>
+          <span style={{ borderBottom: '1px dashed #999', cursor: 'help' }}>座標系</span>
+        </Tooltip>
+        （frame_check）：{frameCheck.source === 'caller' ? '用指定的' : '服務從牙冠算的'}
+        {frameCheck.vs_computed?.deg ? `，和牙冠算的差 up ${frameCheck.vs_computed.deg.up}°、forward ${frameCheck.vs_computed.deg.forward}°` : ''}
+        ；up [{round3(frameCheck.up)}]、forward [{round3(frameCheck.forward)}]
+        <Tooltip title='把這次用的座標系（不四捨五入）填進「指定座標系」：原樣送回會得到同一個結果'>
+          <Button size='small' type='link' disabled={running} onClick={fillFrame}>填入指定座標系</Button>
+        </Tooltip>
+      </div>}
+
       {bundle && Object.keys(bundle.labels).length > 0 && <div className='toothseg-summary'>
-        {['upper', 'lower'].map(jaw => {
+        {['upper', 'lower'].filter(jaw => bundle.labels[jaw]).map(jaw => {
           const fdis = fdisOf(jaw);
           const moves = Object.fromEntries((plan?.jaws?.[jaw]?.teeth ?? []).map(t => [t.fdi, t]));
           const kept = plan?.jaws?.[jaw]?.kept ?? [];
@@ -549,7 +624,8 @@ const ToothAlignV2Panel = () => {
           </tr>;
         })}</tbody>
       </table>}
-      {abo && <div className='panel-note'>只用來比較排牙前後。RA 要整顆牙：只有牙冠時是空的（null）。{abo.note}</div>}
+      {abo && <div className='panel-note'>只用來比較排牙前後。RA 要整顆牙：只有牙冠時是空的（null）。
+        {oneJaw ? '單顎時沒有咬合的項目（OC、OR、OJ 是空的），ABO7、TOTAL 只加有算的項目，不能和兩顎的分數比。' : ''}{abo.note}</div>}
       {bundle?.axes && <div className='health-line'>牙軸（teeth/axes.json）：{Object.keys(bundle.axes.teeth ?? bundle.axes).length} 筆</div>}
 
       {bundle && <div className='button-row'>

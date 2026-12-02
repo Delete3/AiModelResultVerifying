@@ -28,6 +28,11 @@ import {
 // named by its FDI. The service merges each jaw into one mesh and labels its faces by FDI; that
 // merged scan comes back in the bundle (scan/<jaw>.stl), so a crowns result is drawn on it.
 //
+// One jaw alone (2026-12-02): a job's jaws are the jaws its inputs have, so one scan (or a crowns
+// zip, or a bundle, of one jaw) makes a one-jaw job; the bundle holds that jaw only. Its frame may be
+// the caller's: `occlusal_up` and `occlusal_forward`, each [x, y, z] in the scans' coordinates (the
+// lower scan's with both jaws), sent together. A one-jaw zip of closed crowns needs them.
+//
 // Two ways in, both reached through this server (vite.config.js, credentials server-side):
 //   dispatcher  the AI dispatcher's test site, the address the orthodontic team integrates
 //               against: scans to S3 first, inputs as URLs, it picks the box (Chiayi has v2)
@@ -147,18 +152,20 @@ const getV2Health = async target => {
 };
 
 /**
- * Queue one job. `scans` {upper: File, lower: File} when it segments (or wants the scans), `ref`
- * (an earlier job's id, same target) for its bundle, or `crowns` (a zip File, steps ['align']).
- * `params` holds steps and the rest. Resolves { id, uploadSeconds, sentBytes }.
+ * Queue one job. `scans` {upper: File | null, lower: File | null} when it segments (or wants the
+ * scans; one jaw's alone makes a one-jaw job), `ref` (an earlier job's id, same target) for its
+ * bundle, or `crowns` (a zip File, steps ['align']). `params` holds steps and the rest. Resolves
+ * { id, uploadSeconds, sentBytes }.
  */
 const submitV2Job = async ({ target, steps, params = {}, scans = null, ref = null, crowns = null, onStage = () => {} }) => {
   const body = { params: { steps, ...params } };
   if (ref) body.inputs = { bundle: `job:${ref}` };
   const files = [];
   if (scans) {
+    if (!scans.upper && !scans.lower) throw new Error('至少要一顎的口掃');
     for (const jaw of ['upper', 'lower']) {
       const file = scans[jaw];
-      if (!file) throw new Error('上下顎口掃都要');
+      if (!file) continue;
       const ext = getFileExtension(file.name);
       if (!V2_SCAN_FORMATS.includes(ext)) throw new Error(`${file.name}：只收 ${V2_SCAN_FORMATS.map(f => `.${f}`).join(' / ')}`);
       files.push({ name: `${jaw}.scan`, file: `${jaw}.${ext}.gz`, blob: null, raw: file });
@@ -362,8 +369,13 @@ const readCrownsZip = async file => {
   for (const jaw of ['upper', 'lower']) {
     teeth[jaw].sort((a, b) => a.fdi - b.fdi);
     const word = jaw === 'upper' ? '上顎' : '下顎';
-    if (!teeth[jaw].length) problems.push(`沒有${word}的牙冠：排牙要兩顎都有`);
-    else if (teeth[jaw].length < CROWN_FEW) notes.push(`${word}只有 ${teeth[jaw].length} 顆牙冠（少於 ${CROWN_FEW} 顆，服務會警告 input.few_crowns）`);
+    if (teeth[jaw].length && teeth[jaw].length < CROWN_FEW) notes.push(`${word}只有 ${teeth[jaw].length} 顆牙冠（少於 ${CROWN_FEW} 顆，服務會警告 input.few_crowns）`);
+  }
+  if (!teeth.upper.length && !teeth.lower.length && !problems.length) problems.push('zip 裡一顆牙冠都沒有');
+  // one jaw alone: arranged without the other jaw (2026-12-02)
+  const only = !teeth.upper.length ? 'lower' : !teeth.lower.length ? 'upper' : null;
+  if (only && teeth[only].length) {
+    notes.push(`只有${only === 'upper' ? '上顎' : '下顎'}：單顎排牙，沒有考慮咬合。封閉的牙冠要指定座標系（occlusal_up、occlusal_forward），否則服務會拒絕`);
   }
   const geometry = async name => {
     const m = name.split('/').pop().match(CROWN_FILE);
@@ -459,11 +471,31 @@ const splitByLabels = (geometry, labels) => {
 /** plan.json's 16 numbers (row-major, the scan's frame) as a Matrix4. */
 const planMatrix = numbers => new THREE.Matrix4().set(...numbers);
 
+/**
+ * A direction typed as three numbers ("0, 0, 1", "0 0 1", "[0,0,1]") -> [x, y, z], or null when it is
+ * not three finite numbers or is zero (the service's occlusal_up / occlusal_forward rule).
+ */
+const parseDirection = text => {
+  const parts = String(text ?? '').replace(/[[\]()]/g, ' ').split(/[\s,，]+/).filter(Boolean);
+  if (parts.length !== 3) return null;
+  const v = parts.map(Number);
+  if (v.some(x => !Number.isFinite(x)) || v.every(x => x === 0)) return null;
+  return v;
+};
+
+/** The angle between two directions, in degrees. */
+const angleDeg = (a, b) => {
+  const dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const n = Math.hypot(...a) * Math.hypot(...b);
+  return (Math.acos(Math.max(-1, Math.min(1, dot / n))) * 180) / Math.PI;
+};
+
 export {
   STEP_NAME,
   V2_SCAN_FORMATS,
   V2_STEPS,
   V2_TARGETS,
+  angleDeg,
   base64Bytes,
   boxLabel,
   bundleScanFile,
@@ -473,6 +505,7 @@ export {
   fetchV2Bundle,
   getV2Health,
   isV2Dispatched,
+  parseDirection,
   planMatrix,
   readCrownsZip,
   readV2Bundle,
