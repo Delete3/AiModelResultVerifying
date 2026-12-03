@@ -201,7 +201,8 @@ const PIPELINE_TARGETS = {
   // whose rewrite turns '/api/pipeline-rtx5090/abutment-qc/…' into '/pipeline/abutment-qc/…' -- so
   // no new proxy key and no restart of Vite -- and `configuredAs` reads that proxy's entry in
   // /api/viewer-config. Last in this list, so targetWith never picks it for an option a production
-  // target has. Remove it when the endpoint comes down.
+  // target has. Remove it when the endpoint comes down. `cutbackRound: true` (2026-12-03,
+  // ezai-pipeline 25e8e30): cutback_round_mm, a cut-back stump's axial line angles rounded.
   rtx5090_abutqc: {
     base: '/api/pipeline-rtx5090/abutment-qc',
     label: '5090 · 支台齒 QC 測試',
@@ -216,6 +217,7 @@ const PIPELINE_TARGETS = {
     occlusalDetail: true,
     libraryStump: true,
     abutmentFinish: true,
+    cutbackRound: true,
   },
 };
 
@@ -685,6 +687,11 @@ const appendGingivalDepth = (form, depth) => {
  * own (0.5, straight, 0.6). Since 2026-11-27 (bffbc06), the library stump's height from the crown:
  * `stump.heightRef` ('crown' | 'antagonist'), `stump.crownTopMm` (0.8-3.0), `stump.crownWallMm`
  * (0.3-1.5), `stump.lean` (true | false), each null for the service's own (crown, 1.5, 0.6, auto).
+ *
+ * A target flagged `cutbackRound` (ezai-pipeline 25e8e30, 2026-12-03) also takes, with a cutback,
+ * `stump.cutbackRoundMm` / `noAbutment.cutbackRoundMm` (0-0.8, the sigma in mm of the blur that
+ * rounds the stump's axial line angles; 0 = the stump as before), null for the service's own (0.3
+ * on an anterior, 0 elsewhere).
  */
 const runPipelineJob = async ({
   upperStl,
@@ -745,6 +752,9 @@ const runPipelineJob = async ({
     || stump?.heightRef || stump?.crownTopMm != null || stump?.crownWallMm != null || stump?.lean != null
     || stump?.twist != null || stump?.mesial);
   if (finishAsked && !site.abutmentFinish) throw new Error(`${site.label} 還沒有齦下深度與支台齒修整`);
+  if ((stump?.cutbackRoundMm != null || noAbutment?.cutbackRoundMm != null) && !site.cutbackRound) {
+    throw new Error(`${site.label} 還沒有 cutback 軸面圓潤`);
+  }
   // Each scan goes out under its REAL extension, because that is all the service reads the
   // format from: until 2026-09-18 this sent everything as <jaw>.stl, so a PLY uploaded here
   // was parsed as STL and the job died at its first stage.
@@ -795,6 +805,7 @@ const runPipelineJob = async ({
       if (noAbutment.cutbackStyle) form.append('cutback_style', noAbutment.cutbackStyle);
       if (noAbutment.cutbackMm != null) form.append('cutback_mm', String(noAbutment.cutbackMm));
       if (noAbutment.cutbackOcclusalMm != null) form.append('cutback_occlusal_mm', String(noAbutment.cutbackOcclusalMm));
+      if (noAbutment.cutbackRoundMm != null) form.append('cutback_round_mm', String(noAbutment.cutbackRoundMm));
       if (noAbutment.cutbackJunctionMm != null) form.append('cutback_junction_mm', String(noAbutment.cutbackJunctionMm));
       if (noAbutment.cutbackBlendMm != null) form.append('cutback_blend_mm', String(noAbutment.cutbackBlendMm));
     }
@@ -810,6 +821,7 @@ const runPipelineJob = async ({
       if (stump.cutbackStyle) form.append('cutback_style', stump.cutbackStyle);
       if (stump.cutbackMm != null) form.append('cutback_mm', String(stump.cutbackMm));
       if (stump.cutbackOcclusalMm != null) form.append('cutback_occlusal_mm', String(stump.cutbackOcclusalMm));
+      if (stump.cutbackRoundMm != null) form.append('cutback_round_mm', String(stump.cutbackRoundMm));
       if (stump.cutbackJunctionMm != null) form.append('cutback_junction_mm', String(stump.cutbackJunctionMm));
       if (stump.cutbackBlendMm != null) form.append('cutback_blend_mm', String(stump.cutbackBlendMm));
     }

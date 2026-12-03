@@ -52,6 +52,25 @@ const CUTBACK_RANGE = [0.5, 2.5];
 const OCCLUSAL_RANGE = [0.5, 3.0];
 const DEFAULT_CUTBACK = { scaled: 1.0, ring: 1.0 };
 const DEFAULT_OCCLUSAL = 1.8;
+// cutback_round_mm (a target flagged `cutbackRound`: ezai-pipeline 25e8e30, 2026-12-03, QC asked for
+// rounder axial line angles): the cut-back stump's field blurred across the axis by sigma mm before
+// it is meshed; the service's default is 0.3 on an anterior (FDI x1-x3), 0 elsewhere. The switch
+// (the user, 2026-12-03, to compare): 'new' sends the field, left out at the default; 'old' sends 0,
+// the stump as it was before 25e8e30.
+const ROUND_RANGE = [0, 0.8];
+const DEFAULT_ROUND_ANTERIOR = 0.3;
+/** The rounding the service uses when none is sent. */
+const defaultRound = anterior => (anterior ? DEFAULT_ROUND_ANTERIOR : 0);
+// Not 「新版／舊版」: the cutback style ring is already called 舊版.
+const ROUND_MODES = [
+  { value: 'new', label: '圓潤（新）' },
+  { value: 'old', label: '不圓潤（12-03 改之前）' },
+];
+/** cutback_round_mm to send, or null for the service's default. */
+const sentRound = (spec, anterior) => {
+  if ((spec.roundMode ?? 'new') === 'old') return 0;
+  return spec.roundMm != null && spec.roundMm !== defaultRound(anterior) ? spec.roundMm : null;
+};
 
 // Gingival Depth, as Dent Designer's: negative = the margin below the gingiva, mm.
 const DEPTH_RANGE = [-3.0, 0.0];
@@ -118,6 +137,8 @@ const initialSpec = shape => ({
   cutbackStyle: 'auto',
   cutbackMm: DEFAULT_CUTBACK.scaled,
   occlusalMm: DEFAULT_OCCLUSAL,
+  roundMode: 'new',
+  roundMm: null, // null: the service's default (defaultRound)
   axisMode: 'natural',
   axis: [0, 0, 1],
   viewAxis: null,
@@ -168,8 +189,9 @@ const specBlockers = spec => {
 };
 
 // With the cutback, height and clearance belong to the library stump the crown is built over --
-// the cut-back stump's own height follows from the crown -- so they are not sent.
-const libraryFields = (spec, anterior) => {
+// the cut-back stump's own height follows from the crown -- so they are not sent. `round`: the
+// target is flagged `cutbackRound` (cutback_round_mm).
+const libraryFields = (spec, anterior, round = false) => {
   const cutback = spec.shape === 'cutback';
   const style = cutbackStyleFor(spec, anterior);
   return {
@@ -181,6 +203,7 @@ const libraryFields = (spec, anterior) => {
       cutbackStyle: style,
       cutbackMm: spec.cutbackMm !== DEFAULT_CUTBACK[style] ? spec.cutbackMm : null,
       cutbackOcclusalMm: spec.occlusalMm !== DEFAULT_OCCLUSAL ? spec.occlusalMm : null,
+      cutbackRoundMm: round ? sentRound(spec, anterior) : null,
     } : null,
   };
 };
@@ -209,10 +232,11 @@ const inCrownFields = spec => {
 
 /**
  * runPipelineJob's `stump` (mode=stump). `finish`: the target is flagged `abutmentFinish`;
- * `anterior`: FDI x1-x3 (the cutback style and the tips' radius follow it).
+ * `anterior`: FDI x1-x3 (the cutback style, the tips' radius and the rounding follow it);
+ * `round`: the target is flagged `cutbackRound`.
  */
-const stumpOption = (spec, { finish = false, anterior = false } = {}) => {
-  const f = libraryFields(spec, anterior);
+const stumpOption = (spec, { finish = false, anterior = false, round = false } = {}) => {
+  const f = libraryFields(spec, anterior, round);
   return {
     heightMm: f.height,
     shoulderMm: f.shoulder,
@@ -230,8 +254,8 @@ const stumpOption = (spec, { finish = false, anterior = false } = {}) => {
   };
 };
 
-/** runPipelineJob's `noAbutment` (PEEK abut). `finish`, `anterior`: as stumpOption's. */
-const noAbutmentOption = (spec, { finish = false, anterior = false } = {}) => {
+/** runPipelineJob's `noAbutment` (PEEK abut). `finish`, `anterior`, `round`: as stumpOption's. */
+const noAbutmentOption = (spec, { finish = false, anterior = false, round = false } = {}) => {
   const gingivalDepth = finish ? sentDepth(spec) : null;
   if (!isLibrary(spec)) {
     return {
@@ -240,7 +264,7 @@ const noAbutmentOption = (spec, { finish = false, anterior = false } = {}) => {
       gingivalDepth,
     };
   }
-  const f = libraryFields(spec, anterior);
+  const f = libraryFields(spec, anterior, round);
   return {
     stumpShape: spec.shape,
     stumpHeightMm: f.height,
@@ -259,6 +283,7 @@ export {
   DEFAULT_OCCLUSAL, DEFAULT_SHOULDER, DEFAULT_TIP_RADIUS, DEFAULT_TIP_RADIUS_ANTERIOR_CUTBACK, DEPTH_RANGE, GINGIVAL_SIDES,
   GROW_CLEARANCE, HEIGHT,
   LINGUAL_MIN_RANGE, LINGUAL_STYLES, NO_DEPTH, OCCLUSAL_RANGE, SHAPE_LABEL, SHOULDER_RANGE, STYLE_NAME, TIP_RADIUS_RANGE,
+  DEFAULT_ROUND_ANTERIOR, ROUND_MODES, ROUND_RANGE, defaultRound, sentRound,
   cutbackStyleFor, defaultClearance, defaultTipRadius, depthLabel, family, initialSpec, isLibrary, noAbutmentOption, sentAxis, sentDepth, specBlockers,
   stumpOption, withShape,
 };

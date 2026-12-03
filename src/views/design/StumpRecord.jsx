@@ -44,6 +44,17 @@ const inCrownLine = record => {
     + `再修 ${ic.residual_move_mm} mm）· 離對咬 ${ic.antagonist_gap_mm ?? '—'} mm · ${Math.round(ic.ms ?? 0)} ms`;
 };
 
+/** ezai-pipeline 25e8e30: a cutback's axial line angles rounded (stump.round_mm, stump.rounded). */
+const roundLine = record => {
+  if (record.round_mm == null) return '';
+  const r = record.rounded;
+  if (!(record.round_mm > 0) || !r) return '軸面圓潤：沒做（σ 0）';
+  if (!(r.sigma_mm > 0)) return `軸面圓潤：要求 σ ${r.sigma_asked_mm} mm，但頂端太薄（減半兩次仍會掉超過 0.15 mm），沒做`;
+  const halved = Math.round(Math.log2(r.sigma_asked_mm / r.sigma_mm));
+  return `軸面圓潤：σ ${r.sigma_mm} mm${halved > 0 ? `（要求 ${r.sigma_asked_mm}，頂端會掉超過 0.15 mm，減半 ${halved} 次）` : ''}`
+    + ` · 切端切面提高 ${r.occlusal_raised_mm} mm · 頂端高度變化 ${r.top_change_mm} mm · 表面最多移 ${r.max_change_mm} mm`;
+};
+
 /** feature/abutment-qc: the tips and the anterior lingual (stump.finish), and Gingival Depth. */
 const finishLines = record => {
   const tips = record.finish?.tips;
@@ -76,6 +87,7 @@ const StumpRecord = ({ record }) => {
         ? `Cutback（舊版）：軸面 ${record.cutback_mm} mm · 咬合面 ${record.occlusal_mm} mm · 肩台 ${record.shoulder_mm} mm · 軸面傾斜 ${record.taper_deg}°（體素 ${record.voxel_mm} mm）`
         : `Cutback（${record.style}）：內縮 ${record.cutback_mm} mm · 肩台 ${record.shoulder_mm ?? '—'} mm（體素 ${record.voxel_mm} mm）`,
     record.style === 'scaled' ? `咬合面縮放：${formatScale(record.occlusal_scale)}${record.occlusal_scale_md === false ? '（前牙：只縮唇舌、近遠心不縮，切端兩角跟著牙冠）' : '（牙冠外形對肩台內緣，只縮平面、不縮高度）'}` : '',
+    roundLine(record),
     `高度 ${record.height_mm} mm · 離對咬 ${record.antagonist_gap_mm ?? '—'} mm · 沒縫合的邊 ${record.open_margin_edges}`,
     `插入方向 ${record.axis_source === 'occlusal' ? '咬合方向（沿原本的方向切不出來）' : record.base?.axis_source === 'caller' ? '指定' : '自然傾斜'}，離咬合方向 ${record.axis_from_occlusal_deg}° · 原座標 [${formatAxis(record.insertion_axis_original ?? [])}]`,
     record.base ? `牙冠先長在資料庫支台齒上：${record.base.group} · ${record.base.cap} · ${record.base.height_mm} mm` : '',

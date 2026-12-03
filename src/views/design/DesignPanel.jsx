@@ -33,7 +33,7 @@ import StumpOptions from './StumpOptions';
 import StumpRecord from './StumpRecord';
 import targetWith from './targetWith';
 import {
-  AXIS_SOURCE, SHAPE_LABEL, STYLE_NAME, cutbackStyleFor, depthLabel, initialSpec, isLibrary, noAbutmentOption, sentAxis, sentDepth,
+  AXIS_SOURCE, SHAPE_LABEL, STYLE_NAME, cutbackStyleFor, defaultRound, depthLabel, initialSpec, isLibrary, noAbutmentOption, sentAxis, sentDepth,
   specBlockers, stumpOption,
 } from './stumpSpec';
 import useLowerBuild from './useLowerBuild';
@@ -215,6 +215,8 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
   const targetConfigured = viewerConfig?.targets?.[configKey(target)] ?? true;
   // feature/abutment-qc's options: Gingival Depth, tips, anterior lingual (PIPELINE_TARGETS).
   const finish = Boolean(site.abutmentFinish);
+  // ... and since 2026-12-03 (ezai-pipeline 25e8e30) the cutback's rounding, cutback_round_mm.
+  const round = Boolean(site.cutbackRound);
   // A crown or a PEEK abut takes the AI margin or a custom one; a site with no abutment has no
   // finish line for the margin model to find.
   const marginMode = product === 'crown' ? marginSource : 'custom';
@@ -574,8 +576,8 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
         mode,
         marginPts: ring ? formatMarginPts(ring, fdi) : null,
         singleArch,
-        noAbutment: forProduct === 'peek' ? noAbutmentOption(peekSpec, { finish, anterior }) : null,
-        stump: forProduct === 'stump' ? stumpOption(stumpSpec, { finish, anterior }) : null,
+        noAbutment: forProduct === 'peek' ? noAbutmentOption(peekSpec, { finish, anterior, round }) : null,
+        stump: forProduct === 'stump' ? stumpOption(stumpSpec, { finish, anterior, round }) : null,
         contralateral: useContralateral,
         // A margin prediction builds no crown, so none of these is sent with it.
         crownModel: !predicting && model ? crownModel : null,
@@ -689,10 +691,15 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
     onLookAlong={lookAlong}
     finish={finish}
     anterior={anterior}
+    round={round}
   />;
 
   const stumpKind = product === 'stump'
-    ? (stumpSpec.shape === 'cutback' ? `Cutback（${STYLE_NAME[cutbackStyleFor(stumpSpec, anterior)]}）：資料庫支台齒 → 牙冠 → 往內縮` : 'EZCAD 支台齒資料庫')
+    ? (stumpSpec.shape === 'cutback'
+      ? `Cutback（${STYLE_NAME[cutbackStyleFor(stumpSpec, anterior)]}）：資料庫支台齒 → 牙冠 → 往內縮`
+        + (!round ? '' : (stumpSpec.roundMode ?? 'new') === 'old' ? ' · 軸面不圓潤（改之前）'
+          : ` · 軸面圓潤 σ ${stumpSpec.roundMm ?? defaultRound(anterior)}`)
+      : 'EZCAD 支台齒資料庫')
     : null;
 
   return <div className='design-panel'>

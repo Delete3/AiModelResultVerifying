@@ -7,6 +7,7 @@ import {
   CLEARANCE_RANGE, CUTBACK_RANGE, CUTBACK_STYLES, DEFAULT_CLEARANCE, DEFAULT_CUTBACK, DEFAULT_LINGUAL_MIN, DEFAULT_OCCLUSAL,
   DEFAULT_SHOULDER, DEFAULT_TIP_RADIUS, DEFAULT_TIP_RADIUS_ANTERIOR_CUTBACK, DEPTH_RANGE, GINGIVAL_SIDES, HEIGHT, LINGUAL_MIN_RANGE, LINGUAL_STYLES, NO_DEPTH,
   OCCLUSAL_RANGE, SHAPE_LABEL, SHOULDER_RANGE, TIP_RADIUS_RANGE, cutbackStyleFor, defaultClearance, defaultTipRadius, family, isLibrary, withShape,
+  DEFAULT_ROUND_ANTERIOR, ROUND_MODES, ROUND_RANGE, defaultRound,
 } from './stumpSpec';
 
 const formatAxis = values => values.map(v => Number(v).toFixed(3)).join(', ');
@@ -23,6 +24,11 @@ const STYLE_TIP = {
   ring: '軸面從 margin 內縮（靠近 margin 的 2 mm 內逐漸收到肩台寬），咬合面沿插入方向內縮，軸面每邊往內傾 6°。不是等距內縮：margin 比牙冠窄很多時（植體），支台齒大半是錐面、牙尖會被切掉。',
 };
 
+const ROUND_TIP = {
+  new: `切出的支台齒在網格化之前，橫切面做一次模糊（σ），凸的稜角往內收成圓角（轉 45° 的稜角約變成半徑 4σ），平面不動，肩台上 1 mm 內不受影響。預設前牙 ${DEFAULT_ROUND_ANTERIOR}、後牙 0（不圓潤）。`,
+  old: '照 12-03 改之前的做法切，不圓潤（送 cutback_round_mm=0），用來和圓潤的比對。',
+};
+
 /**
  * The stump's controls: shape, size, and (library shapes) the insertion direction. For 「支台齒」
  * this is the result; for 「PEEK abut」 it is what the crown is built over.
@@ -31,10 +37,12 @@ const STYLE_TIP = {
  * first being the default), product ('stump' | 'peek', for the wording), busy, hasPrep, hasRing,
  * shownAxis (the arrow's axis, or null), onCaptureView, onLookAlong, finish (the target is
  * flagged `abutmentFinish`: Gingival Depth, tips, anterior lingual, the stump grown to the
- * antagonist), anterior (FDI x1-x3: the lingual option is only for these).
+ * antagonist), anterior (FDI x1-x3: the lingual option is only for these), round (the target is
+ * flagged `cutbackRound`: the cutback's old/new switch and cutback_round_mm).
  */
 const StumpOptions = ({
   spec, setSpec, shapes, product, busy, hasPrep, hasRing, shownAxis, onCaptureView, onLookAlong, finish = false, anterior = false,
+  round = false,
 }) => {
   const set = patch => setSpec(prev => ({ ...prev, ...patch }));
   const cutback = spec.shape === 'cutback';
@@ -49,6 +57,10 @@ const StumpOptions = ({
   // ... and then (2026-11-27) is built again inside the crown, unless 長到對咬 or the stump alone is chosen.
   const inCrown = grow && !alone && (spec.heightRef ?? 'crown') === 'crown';
   const depthSet = Object.values(spec.depth).some(v => Number(v) !== 0);
+  // The cutback's rounding (cutback_round_mm): the old/new switch, and sigma under 'new'.
+  const rounding = cutback && round;
+  const roundNew = (spec.roundMode ?? 'new') === 'new';
+  const roundDefault = defaultRound(anterior);
 
   return <>
     <Radio.Group
@@ -72,6 +84,16 @@ const StumpOptions = ({
       options={CUTBACK_STYLES.map(({ value, label }) => ({
         value,
         label: <Tooltip title={STYLE_TIP[value]}>{label}</Tooltip>,
+      }))}
+    />}
+    {rounding && <Radio.Group
+      className='option-radios'
+      value={spec.roundMode ?? 'new'}
+      onChange={e => set({ roundMode: e.target.value })}
+      disabled={disabled}
+      options={ROUND_MODES.map(({ value, label }) => ({
+        value,
+        label: <Tooltip title={ROUND_TIP[value]}>軸面：{label}</Tooltip>,
       }))}
     />}
     {product === 'stump' && spec.shape === 'library' && <Radio.Group
@@ -110,6 +132,11 @@ const StumpOptions = ({
         咬合面內縮（mm）
         <InputNumber min={OCCLUSAL_RANGE[0]} max={OCCLUSAL_RANGE[1]} step={0.1} value={spec.occlusalMm}
           onChange={v => set({ occlusalMm: v ?? DEFAULT_OCCLUSAL })} disabled={disabled} />
+      </label>}
+      {rounding && roundNew && <label>
+        圓潤 σ（mm）
+        <InputNumber min={ROUND_RANGE[0]} max={ROUND_RANGE[1]} step={0.05} value={spec.roundMm ?? roundDefault}
+          onChange={v => set({ roundMm: v })} disabled={disabled} />
       </label>}
       <label>
         肩台寬（mm）
@@ -163,6 +190,9 @@ const StumpOptions = ({
       {cutback && (product === 'peek'
         ? <>牙冠照樣長在資料庫支台齒上（外壁和選「資料庫支台齒」相同），回傳的支台齒是這顆牙冠往內縮剩下的部分。</>
         : <>先用資料庫支台齒（自然高度、離對咬 {DEFAULT_CLEARANCE} mm）生成牙冠再往內縮；牙冠半透明畫在支台齒外面。</>)}
+      {rounding && (roundNew
+        ? <> 軸面圓潤（測試版）：σ 越大稜角越圓（0–{ROUND_RANGE[1]}，預設前牙 {DEFAULT_ROUND_ANTERIOR}、後牙 0；清空＝回預設{roundDefault === 0 ? '；這顆是後牙，預設不圓潤，要比對請填 σ' : ''}）。頂端會因此變低時，服務自動把切端切面往上補；薄的切端仍掉太多就把 σ 減半，紀錄會寫實際用的 σ。</>
+        : <> 軸面不圓潤＝12-03 改之前的切法（送 0），和圓潤的比對用。</>)}
       {' '}選項的做法：把滑鼠移到選項上。
     </p>
 

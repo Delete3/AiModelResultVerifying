@@ -51,6 +51,21 @@ const libraryStumpTags = record => <>
   {record.cutback_failed && <Tag color='red'>cutback 沒成功，回傳的是資料庫支台齒（原因見警告）</Tag>}
 </>;
 
+/**
+ * ezai-pipeline 25e8e30 (2026-12-03): the cut-back stump's axial line angles rounded -- the
+ * record's round_mm (asked, or the tooth's default) and rounded (the sigma used, halved when the
+ * top would lose too much). Nothing from a pipeline older than that.
+ */
+const roundTag = record => {
+  if (record.round_mm == null) return null;
+  const used = record.rounded?.sigma_mm ?? 0;
+  if (!(record.round_mm > 0)) return <Tag>軸面不圓潤（σ 0）</Tag>;
+  if (!(used > 0)) return <Tag color='orange'>軸面沒圓潤（頂端太薄，要求 σ {record.round_mm}）</Tag>;
+  return <Tag color={used < record.round_mm ? 'orange' : 'cyan'}>
+    軸面圓潤 σ {used}{used < record.round_mm ? `（要求 ${record.round_mm}，頂端太薄自動調小）` : ''}
+  </Tag>;
+};
+
 /** A cutback stump's record (kind 'cutback': the crown built over the library stump, cut back). */
 const cutbackTags = record => <>
   <Tag color='gold'>
@@ -60,6 +75,7 @@ const cutbackTags = record => <>
         ? <>Cutback 支台齒 {Number(record.height_mm).toFixed(1)} mm（舊版：牆 {record.cutback_mm} · 咬合面 {record.occlusal_mm} mm）</>
         : <>Cutback 支台齒 {Number(record.height_mm).toFixed(1)} mm（{record.style}：內縮 {record.cutback_mm} mm）</>}
   </Tag>
+  {roundTag(record)}
   {record.antagonist_gap_mm != null && <Tag>離對咬 {Number(record.antagonist_gap_mm).toFixed(2)} mm</Tag>}
   <Tag color={record.axis_source === 'occlusal' ? 'orange' : 'default'}>
     {record.axis_source === 'occlusal' ? '插入方向：咬合方向（沿自然傾斜切不出來）'
