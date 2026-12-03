@@ -9,7 +9,7 @@
 ### 只有一顎的口掃
 
 - 只送那一顎（例如只送 `lower.scan`），另一顎什麼都不送：分牙、生成牙齒、排牙都只做那一顎。結果包、只送牙冠的 `crowns` 也可以只有一顎。
-- 202 回應和狀態多了 `jaws`（這筆 job 做哪幾顎），結果包的 `manifest.json` 只有那一顎。一顎的口掃配另一顎的 labels 會回 `missing_input`。
+- 結果包 `manifest.json` 的 `jaws`（狀態的 `summary.manifest` 也有）只有那一顎。一顎的口掃配另一顎的 labels 會回 `missing_input`。
 - 和兩顎不同：
   - 分牙不對齊咬合。
   - 排牙沒有考慮咬合，`issues` 有 `align.one_jaw`（提示）。

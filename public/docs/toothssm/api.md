@@ -89,7 +89,7 @@ curl -s "${H[@]}" -F upper=@upper.stl.gz -F lower=@lower.stl.gz -F until=generat
 
 ## 建立 job 的參數
 
-`POST /v1/jobs` 是 multipart/form-data，上顎和下顎都要送：分牙時兩顎要一起對合，排牙模型也是雙顎的。其他欄位都可以省略。
+`POST /v1/jobs` 是 multipart/form-data，上顎和下顎都要送：分牙時兩顎要一起對合，排牙模型也是雙顎的。只有一顎的口掃請改用 API v2（見「API v2 串接文件」〈只有一顎的口掃〉）。其他欄位都可以省略。
 
 | 欄位 | 類型 | 預設 | 說明 |
 |---|---|---|---|

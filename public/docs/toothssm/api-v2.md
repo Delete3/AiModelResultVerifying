@@ -1,6 +1,6 @@
 # AI排牙 API v2 串接說明
 
-文件版本：2026-12-02（試接版；排牙預設推開重疊的鄰牙 `push_overlaps`；可以只送一顎的口掃，見〈只有一顎的口掃〉）。v2 現在在 AI 分派器的**測試站**；正式站換成 v2 的時間另行通知。舊版 v1（嘉義的 `/toothssm/v1/...`，見「API v1 串接文件」；台中的 v1 在 2026-11-17 停止）照常可用，換成 v2 之後保留到約 2026-11-24。每次 API 更新的內容，見同一處的「更新內容」。
+文件版本：2026-12-03（試接版；排牙預設推開重疊的鄰牙 `push_overlaps`；可以只送一顎的口掃，見〈只有一顎的口掃〉）。v2 現在在 AI 分派器的**測試站**；正式站換成 v2 的時間另行通知。舊版 v1（嘉義的 `/toothssm/v1/...`，見「API v1 串接文件」；台中的 v1 在 2026-11-17 停止）照常可用，換成 v2 之後保留到約 2026-11-24。每次 API 更新的內容，見同一處的「更新內容」。
 
 v2 把 AI排牙拆成三個步驟，可以任意組合：
 
@@ -15,7 +15,7 @@ v2 把 AI排牙拆成三個步驟，可以任意組合：
 - 只有一顎的口掃也可以，三個步驟都能做：見〈只有一顎的口掃〉。
 - 每筆 job 的結果都是一個**結果包**（zip），格式和輸入包相同：可以直接當下一筆 job 的輸入，不用轉換。
 - 透過 AI 分派器呼叫：檔案一律用網址交換；分派器挑一台有空的主機（嘉義、台中）做，一台出錯會自動換另一台重做一次。
-- **在 eztest 上試**：「AI排牙」分頁上方的「API 版本」切到「v2（試接中）」，勾要做的步驟、主機選「分派器（測試站）」（就是這份文件的網址）。分開的牙冠：輸入選「只送牙冠（zip，只排牙）」。畫面直接畫出結果包裡的分牙、牙齒和排牙前後，結果包、`plan.json`、`axes.json` 都可以下載，和你們程式拿到的對照。
+- **在 eztest 上試**：「AI排牙」分頁上方的「API 版本」切到「v2（試接中）」，勾要做的步驟、主機選「分派器（測試站）」（就是這份文件的網址）。分開的牙冠：輸入選「只送牙冠（zip，只排牙）」。只有一顎：只選那一顎的口掃（或只有一顎的牙冠 zip）。有排牙步驟時可以勾「指定座標系」填 `occlusal_up`、`occlusal_forward`；結果的「座標系」那一行有「填入指定座標系」，把服務這次用的方向填回來。畫面直接畫出結果包裡的分牙、牙齒和排牙前後，結果包、`plan.json`、`axes.json` 都可以下載，和你們程式拿到的對照。
 
 ## 連線與認證
 
@@ -129,7 +129,7 @@ v2 把 AI排牙拆成三個步驟，可以任意組合：
   - 推開重疊 `push_overlaps` 要兩顎才能做，一顎時只收縫（`close_gaps` 的 `push_why` 寫原因）。
   - ABO：OC、OR、OJ（兩顎之間的咬合）是 null；ABO7、TOTAL 只加有算的項目（`abo.before.scored` 列出是哪幾項），**不能和兩顎的分數比**。
 - 兩顎都有、只想矯正一顎：請送兩顎，用 `fixed_teeth` 固定另一顎的全部牙位。排牙模型看得到咬合，結果比只送一顎好。
-- 時間（嘉義，一次一筆，8 個案例的中位數）：三步都做約 60 秒（兩顎約 81 秒），只排牙約 5.5 秒。
+- 時間（嘉義，一次一筆，8 個案例的中位數）：三步都做約 60 秒（兩顎約 81 秒），只排牙約 5.5 秒。經分派器的全程見〈時間〉。
 - 只送一顎的**封閉**牙冠時，排法和同一副開口牙冠差得比兩顎時多（8 個案例：中位數約 0.4 mm、3.6°，最多約 1 mm、6°；兩顎時 0.6° 以內），ABO 差不多。
 
 ## 座標系 `occlusal_up`、`occlusal_forward`
@@ -271,13 +271,13 @@ internal/<顎>.tri         只在服務移動過那一顎時才有，見下
 | `progress` | 跑的時候：`step`（目前的步驟）、`step_elapsed_s`、生成時的 `teeth_done`／`teeth_total`、`waiting_for`（在等主機上的其他工作） |
 | `predicted_finish_s` | 預估還要幾秒 |
 | `timings` | `queued_s`（排隊）、`run_s`、`total_s`（建 job 到做完） |
-| `summary` | 做完時：`manifest`、`labels`（每顎一個 base64 的 TRIMP）、`plan`、`axes`、`issues`、`warnings`、`steps_s`（每步秒數） |
+| `summary` | 做完時：`manifest`（`jaws` 裡只有這筆 job 做的顎）、`labels`（每顎一個 base64 的 TRIMP）、`plan`、`axes`、`issues`、`warnings`、`steps_s`（每步秒數） |
 | `result_url`、`result_bytes`、`result_sha256` | 結果包 |
 | `warnings` | 例如 summary 太大沒放（上限 1 MB；結果包裡有同樣的東西） |
 | `error` | 失敗時：`code`、`message` |
 
 - `summary.labels` 的大小看口掃的面順序：面依空間排好的口掃一顎約 8 KB，面順序亂的一顎 50–110 KB。
-- `issues` 是分牙和生成的問題清單，格式同 v1（見 v1 文件〈問題回報〉）。有問題 job 也不會停。
+- `issues` 是分牙、生成、排牙的問題清單，格式同 v1（見 v1 文件〈問題回報〉）。排牙的有 `align.one_jaw`（只有一顎，info）、`align.frame_differs`（給的座標系和牙冠算的差超過 15°，warning）。有問題 job 也不會停。
 
 ## 錯誤
 
@@ -298,7 +298,7 @@ job 失敗（`status` 是 `failed`）：
 | `host_failed` | 主機出錯，已自動換一台重做一次，還是失敗 | 稍後再送 |
 | `deadline_exceeded` | 超過建 job 時給的 `deadline_s` | — |
 
-服務的錯誤碼（出現在 `input_rejected` 的 `message`）：`unknown_input`（沒有這個輸入名稱）、`missing_input`（缺哪些輸入）、`input_not_used`、`duplicate_input`（`crowns` 和口掃、labels、`bundle` 一起送）、`param_not_used`、`conflicting_params`（例如 `root=none` 又要排牙）、`invalid_params`、`invalid_input`（檔案讀不了，或標記和口掃對不上）、`step_failed`（某一步算失敗，例如分不出牙）。
+服務的錯誤碼（出現在 `input_rejected` 的 `message`）：`unknown_input`（沒有這個輸入名稱）、`missing_input`（缺哪些輸入；一顎的口掃配另一顎的 labels 也是）、`input_not_used`、`duplicate_input`（`crowns` 和口掃、labels、`bundle` 一起送）、`param_not_used`、`conflicting_params`（例如 `root=none` 又要排牙、`occlusal_up` 和 `occlusal_forward` 只給一個）、`invalid_params`（例如 `occlusal_up` 和 `occlusal_forward` 差不到 45°）、`invalid_input`（檔案讀不了，或標記和口掃對不上）、`step_failed`（某一步算失敗，例如分不出牙；給的座標系方向相反時是 `align refused`）。
 
 ## 時間
 
@@ -317,6 +317,7 @@ job 失敗（`status` 是 `failed`）：
 - 全程＝`POST /v2/jobs` 到狀態變成 `succeeded`，不含上傳口掃、下載結果包。
 - 只送牙冠（`crowns`；同一個案例的牙冠，兩顎 24 顆、3.2 MB 的 zip；11-11 傍晚經 eztest 送一筆）：全程約 8.6 秒，其中服務計算 6.8 秒；上傳 zip 1.5 秒，結果包 3.3 MB。
 - 2026-11-23 起排牙多了收縫：有整顆牙或只送牙冠時，`align` 每筆多約 0.6 秒（嘉義；台中約 1 秒）。2026-12-02 起預設推開重疊，再多約 0.2–0.9 秒（見〈推開重疊〉）。上表是之前量的。
+- 只有一顎（2026-12-02 晚上換版後；另一個去識別化案例的下顎，一次一筆）：派到嘉義時，只送下顎牙冠全程 8.7 秒、三步 63.3 秒（分牙 22.3、生成 33.5、排牙 5.6）、用它的結果包只排牙 7.0 秒；主機都忙、派到雲端時是 29.8 秒（雲端剛開機）、114.1 秒、12.8 秒。同一個案例兩顎三步派到嘉義 88.0 秒，和換版前一樣。
 - 全程比主機計算多 1.1–1.3 秒：主機從 S3 取輸入、把結果包放上 S3、通知分派器。
 - 從台灣上傳兩顎（2.5 MB）約 2 秒，下載結果包 0.8–1.3 秒；實際看你們的網路。
 - 同時有別的單、或嘉義的卡在忙時要排隊；`predicted_finish_s` 是分派器的預估。
@@ -365,9 +366,9 @@ def upload(path):
     return u["get_url"]
 
 
-def run(steps, inputs):
+def run(steps, inputs, **params):
     job = call("POST", "/v2/jobs", {"service": "toothssm", "inputs": inputs,
-                                    "params": {"steps": steps}})
+                                    "params": {"steps": steps, **params}})
     while True:
         s = call("GET", f"/v2/jobs/{job['id']}?wait=20")
         if s["status"] in ("succeeded", "failed", "cancelled"):
@@ -395,5 +396,18 @@ with zipfile.ZipFile("crowns.zip", "w", zipfile.ZIP_DEFLATED) as z:
 c = run(["align"], {"crowns": upload("crowns.zip")})
 assert c["status"] == "succeeded", c.get("error")
 plan = c["summary"]["plan"]                            # 矩陣在你們牙冠的座標系
+call("DELETE", f"/v2/jobs/{c['id']}")
+```
+
+只有一顎（接上面的 `call`、`upload`、`run`）：
+
+```python
+a = run(["segment", "generate", "align"], {"lower.scan": upload("lower.stl.gz")})   # 只送下顎，上顎什麼都不送
+assert a["status"] == "succeeded", a.get("error")
+print(list(a["summary"]["manifest"]["jaws"]))           # ['lower']
+print(a["summary"]["plan"]["frame_check"])              # 服務這次用的座標系（up、forward）
+c = run(["align"], {"bundle": "job:" + a["id"]},        # 用你們軟體的方向再排一次（下顎口掃的座標）
+        occlusal_up=[0, 0, 1], occlusal_forward=[0, 1, 0])
+call("DELETE", f"/v2/jobs/{a['id']}")
 call("DELETE", f"/v2/jobs/{c['id']}")
 ```
