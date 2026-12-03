@@ -141,7 +141,9 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
   const [occlusalClearance, setOcclusalClearance] = useState(null);
   const [occlusalDetail, setOcclusalDetail] = useState(false);
   const [contralateral, setContralateral] = useState(false);
-  const [peekSpec, setPeekSpec] = useState(() => initialSpec('virtual'));
+  // PEEK abut builds over the library stump by default since 2026-12-03 (the user: it is the one being
+  // improved and maintained); the generic virtual stump stays a choice.
+  const [peekSpec, setPeekSpec] = useState(() => initialSpec('library'));
   const [stumpSpec, setStumpSpec] = useState(() => initialSpec('library'));
   const [target, setTarget] = useState(readStoredTarget);
   const [viewerConfig, setViewerConfig] = useState(null);
@@ -492,7 +494,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
   }
   if (libraryStumpWanted && !site.libraryStump) {
     blockers.push(`「${site.label}」沒有資料庫／cutback 支台齒：改選「${labelOf(targetWith(s => s.libraryStump))}」`
-      + (product === 'peek' ? '或改回通用虛擬支台齒' : ''));
+      + (product === 'peek' ? '或改選通用虛擬支台齒' : ''));
   }
   if (spec) blockers.push(...specBlockers(spec));
   if (contraOffered && contralateral && anterior && !site.contralateral) {
@@ -818,7 +820,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
       </>}
       {product === 'peek' && <>
         <div className='sub-title'>牙冠底下的支台齒</div>
-        {stumpOptions(['virtual', 'library', 'cutback'])}
+        {stumpOptions(['library', 'virtual', 'cutback'])}
         <div className='sub-title'>牙冠</div>
         {crownOptions(null)}
       </>}

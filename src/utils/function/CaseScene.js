@@ -24,6 +24,10 @@ const TIBASE_COLOR = 0x8d99a6;
 const TRANSLUCENT_OPACITY = 0.35;
 // A crown's outer shell over a stump: faint enough to see the stump's shape through it.
 const CROWN_TRANSLUCENT_OPACITY = 0.3;
+// Every model's surface: the 模型預覽's (PreviewScene), and flat-shaded -- each triangle lit as it
+// is, as an STL looks there, instead of normals averaged over shared vertices, which hid the mesh's
+// facets (the user, 2026-12-03). Display only: geometry, picking and downloads are unchanged.
+const SURFACE = { roughness: 0.45, metalness: 0.05, flatShading: true, side: THREE.DoubleSide };
 // The insertion direction arrow, as AIrDesign draws it: green, 10 mm.
 const INSERTION_COLOR = 0x2fb344;
 const INSERTION_LENGTH = 10;
@@ -124,10 +128,8 @@ class CaseScene {
 
     this.removeScan(jaw, { silent: true });
     const material = new THREE.MeshStandardMaterial({
+      ...SURFACE,
       color: SCAN_COLOR[jaw],
-      roughness: 0.45,
-      metalness: 0.05,
-      side: THREE.DoubleSide,
       // Pushed back a little so a margin line lying exactly on the surface draws over it.
       polygonOffset: true,
       polygonOffsetFactor: 1,
@@ -238,12 +240,7 @@ class CaseScene {
     const geometry = await loadGeometry(new File([blob], fileName, { type: 'model/ply' }));
     if (!geometry) throw new Error('無法解析回傳的牙冠模型');
     this.clearCrown({ silent: true });
-    const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-      color: CROWN_COLOR,
-      roughness: 0.4,
-      metalness: 0.05,
-      side: THREE.DoubleSide,
-    }));
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ ...SURFACE, color: CROWN_COLOR }));
     mesh.name = 'crown';
     this.applyCrownLook(mesh, translucent);
     mesh.visible = this.visible.crown;
@@ -310,15 +307,11 @@ class CaseScene {
     // `solid`: the library stump of the 「產生支台齒」 tab, which IS the result there (an
     // abutment's upper part), so it is shown opaque like a crown rather than as a stand-in.
     const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial(solid ? {
+      ...SURFACE,
       color: LIBRARY_STUMP_COLOR,
-      roughness: 0.45,
-      metalness: 0.05,
-      side: THREE.DoubleSide,
     } : {
+      ...SURFACE,
       color: STUMP_COLOR,
-      roughness: 0.6,
-      metalness: 0,
-      side: THREE.DoubleSide,
       transparent: true,
       opacity: 0.55,
       depthWrite: false,
@@ -365,12 +358,8 @@ class CaseScene {
    * @param {THREE.BufferGeometry|null} tibaseGeometry
    */
   setPeek(peekGeometry, tibaseGeometry = null) {
-    this.setSolid('peek', peekGeometry, new THREE.MeshStandardMaterial({
-      color: PEEK_COLOR, roughness: 0.55, metalness: 0, side: THREE.DoubleSide,
-    }), 2);
-    this.setSolid('tibase', tibaseGeometry, new THREE.MeshStandardMaterial({
-      color: TIBASE_COLOR, roughness: 0.35, metalness: 0.5, side: THREE.DoubleSide,
-    }), 3);
+    this.setSolid('peek', peekGeometry, new THREE.MeshStandardMaterial({ ...SURFACE, color: PEEK_COLOR }), 2);
+    this.setSolid('tibase', tibaseGeometry, new THREE.MeshStandardMaterial({ ...SURFACE, color: TIBASE_COLOR }), 3);
     if (!this.peekHid) {
       this.peekHid = true;
       this.visible.crown = false;
@@ -409,12 +398,7 @@ class CaseScene {
     const geometry = await loadGeometry(new File([blob], fileName, { type: 'model/ply' }));
     if (!geometry) throw new Error('無法解析回傳的 abutment 模型');
     this.clearAbutment({ silent: true });
-    const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
-      color: ABUTMENT_COLOR,
-      roughness: 0.35,
-      metalness: 0.15,
-      side: THREE.DoubleSide,
-    }));
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ ...SURFACE, color: ABUTMENT_COLOR }));
     mesh.name = 'abutment';
     // Above the crown, which is 2: the abutment sits inside it and would otherwise be
     // hidden by the crown's own surface the moment both are shown.
@@ -446,16 +430,10 @@ class CaseScene {
    * @param {THREE.BufferGeometry|null} tibaseGeometry
    */
   setCustomAbutment(abutmentGeometry, tibaseGeometry = null) {
-    // flatShading: each triangle shown as it is -- the builder welds the mesh and smooths its
-    // normals, which hid the facets QC checks (the shoulder's mesh, 2026-12-01). Display only:
-    // the geometry and the STL download are unchanged.
-    this.setSolid('abutment', abutmentGeometry, new THREE.MeshStandardMaterial({
-      color: ABUTMENT_COLOR, roughness: 0.35, metalness: 0.15, side: THREE.DoubleSide,
-      flatShading: true,
-    }), 2);
-    this.setSolid('tibase', tibaseGeometry, new THREE.MeshStandardMaterial({
-      color: TIBASE_COLOR, roughness: 0.35, metalness: 0.5, side: THREE.DoubleSide,
-    }), 4);
+    // Flat-shaded like everything here (SURFACE): the builder welds the mesh and smooths its
+    // normals, which hid the facets QC checks (the shoulder's mesh, 2026-12-01).
+    this.setSolid('abutment', abutmentGeometry, new THREE.MeshStandardMaterial({ ...SURFACE, color: ABUTMENT_COLOR }), 2);
+    this.setSolid('tibase', tibaseGeometry, new THREE.MeshStandardMaterial({ ...SURFACE, color: TIBASE_COLOR }), 4);
     this.customAbutment = true;
     if (!this.abutmentHid) {
       this.abutmentHid = true;
@@ -614,12 +592,11 @@ class CaseScene {
     this.emit();
   }
 
-  /** Frame everything visible, or the given objects. */
+  /** Frame every model shown (scans, crown, stump, abutment, PEEK crown, titanium base), or the given objects. */
   fitView(objects) {
     const control = Editor.control;
     if (!control) return;
-    const targets = objects ?? [this.meshes.upper, this.meshes.lower, this.meshes.crown]
-      .filter(mesh => mesh?.visible);
+    const targets = objects ?? Object.values(this.meshes).filter(mesh => mesh?.visible);
     if (!targets.length) return;
 
     const box = new THREE.Box3();

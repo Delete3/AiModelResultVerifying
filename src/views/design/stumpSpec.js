@@ -2,8 +2,9 @@
 // stump itself (mode=stump), for 「PEEK abut」 the stump the crown is built over (no_abutment=true).
 //
 // Shapes:
-//   virtual  the generic virtual stump (ezai-pipeline app/virtual_prep.py) -- PEEK abut only, its default
-//   library  a stump from EZCAD's abutment library (app/library_stump.py) -- 「支台齒」's default
+//   virtual  the generic virtual stump (ezai-pipeline app/virtual_prep.py) -- PEEK abut only
+//   library  a stump from EZCAD's abutment library (app/library_stump.py) -- the default of both
+//            (PEEK abut's since 2026-12-03, the user: it is the one being improved)
 //   cutback  a crown built over that library stump and cut back (app/cutback_stump.py)
 //
 // The bounds and defaults are the service's own; it answers 422 outside them, and only what the
