@@ -5,6 +5,7 @@ import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 
 import { getFileExtension } from '../tool/StringProcessing.js';
 import { parseTRIGeometry } from '../loader/TRILoader.js';
+import { mergeStl, stlByLabels, stlOf, zipFiles } from '../tool/StlZip.js';
 import {
   boxLabel,
   createDispatcherJob,
@@ -471,6 +472,109 @@ const splitByLabels = (geometry, labels) => {
 /** plan.json's 16 numbers (row-major, the scan's frame) as a Matrix4. */
 const planMatrix = numbers => new THREE.Matrix4().set(...numbers);
 
+// --- a bundle as STL (2026-12-04) ---------------------------------------------------------------
+
+// What the tab hands out as STL, so the team need not convert .tri / .trimp to look at a result;
+// the same meshes the 3D view draws (see the panel's draw), in the frame of the scans as sent.
+const STL_KINDS = {
+  segment: { label: '分牙', folder: 'segment' },
+  teeth: { label: '生成牙齒', folder: 'teeth' },
+  aligned: { label: '排牙後', folder: 'aligned' },
+};
+const STL_PART_NAME = { 0: 'gum', 254: 'unlabeled' };
+
+/** The kinds a bundle has: 分牙 with labels, 生成牙齒 with whole teeth, 排牙後 with a plan. */
+const bundleStlKinds = bundle => Object.keys(STL_KINDS).filter(kind => (kind === 'segment'
+  ? Object.keys(bundle.labels).length > 0 : kind === 'teeth' ? bundle.teeth.length > 0 : Boolean(bundle.plan)));
+
+const meshOf = geometry => ({ position: geometry.getAttribute('position').array, index: geometry.getIndex()?.array ?? null });
+
+/** A bundle's scan of one jaw, as it was sent (scan/<jaw>.stl / .ply / .tri), or null (.obj is not read here). */
+const bundleScanMesh = async (bundle, jaw) => {
+  const name = bundle.names.find(n => new RegExp(`^scan/${jaw}\\.(stl|ply|tri)$`).test(n));
+  return name ? meshOf(parseMesh(name, await bundle.read(name))) : null;
+};
+
+const stlReadme = (bundle, kinds, jobId, notes) => {
+  const m = bundle.manifest ?? {};
+  const lines = [
+    'tooth_ssm v2 結果包轉成的 STL（eztest「AI排牙」，在瀏覽器裡轉的，內容和結果包相同）',
+    `Job ${jobId || m.job_id || '—'} · 版本 ${m.version ?? '—'} · 組合 ${m.combination ?? '—'} · 轉換時間 ${new Date().toLocaleString('zh-TW', { hour12: false })}`,
+    '',
+    '座標：全部和送出的口掃同一個座標系，單位 mm，可以直接和原始口掃疊在一起看。',
+    '<顎>：upper 上顎、lower 下顎。檔名的數字是 FDI 牙位。',
+    '',
+  ];
+  if (kinds.includes('segment')) {
+    lines.push('segment/<顎>/（分牙）：口掃照結果包的 labels/<顎>.trimp 切開。<FDI>.stl 每顆牙冠，gum.stl 牙齦，unlabeled.stl 分牙前移掉的碎片（標記 254，沒有就不附）。');
+  }
+  if (kinds.includes('teeth')) {
+    lines.push('teeth/<顎>/（生成牙齒）：結果包的 teeth/<顎>/<FDI>.tri 轉成 STL（整顆牙，含牙根）。teeth/<顎>_all.stl 是同一顎的牙放在一個檔。');
+  }
+  if (kinds.includes('aligned')) {
+    lines.push(`aligned/<顎>/（排牙後）：plan.json 每顆牙的矩陣套在${bundle.teeth.length ? '整顆牙' : '口掃切出的牙冠（這筆沒有整顆牙）'}上；`
+      + 'plan.json 沒有矩陣的牙（排牙模型不處理的）留在原位，固定牙齒的矩陣是單位矩陣。aligned/<顎>_all.stl 是同一顎的牙放在一個檔。');
+  }
+  if (notes.length) lines.push('', '沒有轉的：', ...notes.map(n => `- ${n}`));
+  return new TextEncoder().encode(`\uFEFF${lines.join('\r\n')}\r\n`);
+};
+
+/**
+ * A bundle's meshes as one zip of binary STL, `kinds` some of STL_KINDS:
+ *   segment/<jaw>/<fdi>.stl, gum.stl, unlabeled.stl   the scan (scan/<jaw>) cut by labels/<jaw>.trimp
+ *   teeth/<jaw>/<fdi>.stl, teeth/<jaw>_all.stl         the whole teeth (teeth/<jaw>/<fdi>.tri)
+ *   aligned/<jaw>/<fdi>.stl, aligned/<jaw>_all.stl     those teeth moved by plan.json's matrices, or the
+ *                                                      crowns when the job has no whole teeth (as the 3D view)
+ * and README.txt. Resolves { blob, files (STL count), notes (what was left out, and why) }.
+ */
+const bundleStlZip = async (bundle, kinds, { jobId = '' } = {}) => {
+  const entries = [];
+  const notes = [];
+  const hasTeeth = bundle.teeth.length > 0;
+  const tag = `tooth_ssm v2 job ${jobId}`;
+  for (const jaw of ['upper', 'lower']) {
+    const labels = bundle.labels[jaw];
+    const moves = new Map((bundle.plan?.jaws?.[jaw]?.teeth ?? []).map(t => [t.fdi, t.matrix]));
+    const teeth = bundle.teeth.filter(t => t.jaw === jaw).sort((a, b) => a.fdi - b.fdi);
+    const wantsAligned = kinds.includes('aligned') && bundle.plan && (hasTeeth ? teeth.length : labels);
+    const needsScan = labels && (kinds.includes('segment') || (wantsAligned && !hasTeeth));
+    const scan = needsScan ? await bundleScanMesh(bundle, jaw) : null;
+    if (needsScan && !scan) {
+      notes.push(`${jaw === 'upper' ? '上顎' : '下顎'}：結果包的口掃不是 .stl / .ply / .tri，這裡讀不了，這一顎沒有分牙${wantsAligned && !hasTeeth ? '和排牙後' : ''}的 STL`);
+    }
+    if (kinds.includes('segment') && scan) {
+      for (const [label, stl] of stlByLabels(scan, labels, { header: label => `${tag} segment ${jaw} ${label}` })) {
+        entries.push({ name: `segment/${jaw}/${STL_PART_NAME[label] ?? label}.stl`, data: stl });
+      }
+    }
+    if (kinds.includes('teeth') && teeth.length) {
+      const stls = teeth.map(t => stlOf(meshOf(t.geometry), { header: `${tag} tooth ${t.fdi}` }));
+      teeth.forEach((t, i) => entries.push({ name: `teeth/${jaw}/${t.fdi}.stl`, data: stls[i] }));
+      entries.push({ name: `teeth/${jaw}_all.stl`, data: mergeStl(stls, `${tag} teeth ${jaw}`) });
+    }
+    if (wantsAligned) {
+      let moved;
+      if (hasTeeth) {
+        moved = teeth.map(t => [t.fdi, stlOf(meshOf(t.geometry), { matrix: moves.get(t.fdi) ?? null, header: `${tag} aligned ${t.fdi}` })]);
+      } else if (scan) {
+        moved = [...stlByLabels(scan, labels, {
+          keep: label => label !== 0 && label !== 254,
+          matrixOf: label => moves.get(label) ?? null,
+          header: label => `${tag} aligned ${label}`,
+        })];
+      }
+      if (moved?.length) {
+        for (const [fdi, stl] of moved) entries.push({ name: `aligned/${jaw}/${fdi}.stl`, data: stl });
+        entries.push({ name: `aligned/${jaw}_all.stl`, data: mergeStl(moved.map(([, stl]) => stl), `${tag} aligned ${jaw}`) });
+      }
+    }
+  }
+  if (!entries.length) throw new Error('這個結果包沒有可以轉的網格');
+  const files = entries.length;
+  entries.unshift({ name: 'README.txt', data: stlReadme(bundle, kinds, jobId, notes) });
+  return { blob: await zipFiles(entries), files, notes };
+};
+
 /**
  * A direction typed as three numbers ("0, 0, 1", "0 0 1", "[0,0,1]") -> [x, y, z], or null when it is
  * not three finite numbers or is zero (the service's occlusal_up / occlusal_forward rule).
@@ -492,6 +596,7 @@ const angleDeg = (a, b) => {
 
 export {
   STEP_NAME,
+  STL_KINDS,
   V2_SCAN_FORMATS,
   V2_STEPS,
   V2_TARGETS,
@@ -499,6 +604,8 @@ export {
   base64Bytes,
   boxLabel,
   bundleScanFile,
+  bundleStlKinds,
+  bundleStlZip,
   combinationOf,
   decodeTrimp,
   deleteV2Job,

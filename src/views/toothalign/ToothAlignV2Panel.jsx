@@ -6,12 +6,15 @@ import CaseScene from '../../utils/function/CaseScene';
 import ToothAlignScene from '../../utils/function/ToothAlignScene';
 import {
   STEP_NAME,
+  STL_KINDS,
   V2_SCAN_FORMATS,
   V2_STEPS,
   V2_TARGETS,
   angleDeg,
   boxLabel,
   bundleScanFile,
+  bundleStlKinds,
+  bundleStlZip,
   combinationOf,
   deleteV2Job,
   fetchV2Bundle,
@@ -60,6 +63,13 @@ const ABO_ROWS = [
 ];
 const ISSUE_LEVEL = { error: { label: '錯誤', color: 'red' }, warning: { label: '警告', color: 'orange' }, info: { label: '提示', color: 'blue' } };
 const fmt = s => (s == null ? '—' : `${s.toFixed(1)} 秒`);
+// 下載 STL (2026-12-04): the bundle's meshes converted here, one zip per button
+const STL_HELP = {
+  segment: '口掃照標記切開：每顆牙冠一個檔，加上牙齦（gum）、碎片（unlabeled，標記 254）',
+  teeth: '整顆牙（含牙根），每顆一個檔，另附每顎一個檔（<顎>_all.stl）',
+  aligned: '排牙後的牙（plan.json 的矩陣套在整顆牙上；沒有整顆牙時套在牙冠上），每顆一個檔，另附每顎一個檔',
+  all: '上面幾種放在同一個 zip',
+};
 // The tooth_ssm service's FDI colours (ssm_project deploy/deploy_api.py PALETTE / PALETTE_LEFT, as
 // the ToothRoot viewer draws them). Built in: only v1's /info served them, v1 runs on the RTX 5090
 // box alone, and v2 has no such route, so the teeth were grey whenever that box was down.
@@ -78,6 +88,8 @@ const FDI_PALETTE = Object.fromEntries([1, 2, 3, 4].flatMap(q => [1, 2, 3, 4, 5,
  * the zip, and after it from the bundle's merged scan (scan/<jaw>.stl) and labels.
  * One jaw alone (2026-12-02): one scan, or a zip of one jaw's crowns, makes a one-jaw job; its
  * frame may be given (occlusal_up, occlusal_forward), and the plan's frame_check can be filled back.
+ * 下載 STL (2026-12-04): the result's 分牙, whole teeth and 排牙後 as zips of STL, converted here from
+ * the bundle (ToothSsmV2Api bundleStlZip), so the team need not convert .tri / .trimp to check a result.
  */
 const ToothAlignV2Panel = () => {
   const caseScene = useCaseScene();
@@ -97,6 +109,8 @@ const ToothAlignV2Panel = () => {
   const [progress, setProgress] = useState(null);
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);   // the last finished job: { target, id, status, bundle, timing, steps }
+  const [stlBusy, setStlBusy] = useState(null);  // the STL zip being made: 'segment' | 'teeth' | 'aligned' | 'all'
+  const [stlNote, setStlNote] = useState(null);  // { type, text } about the last one, for this result
   const palette = FDI_PALETTE;
   // every job this panel made, to delete when it is done with them
   const made = useRef([]);
@@ -112,6 +126,8 @@ const ToothAlignV2Panel = () => {
     ToothAlignScene.setPalette(FDI_PALETTE);
     return () => forgetAll();
   }, []);
+
+  useEffect(() => setStlNote(null), [result]);
 
   const forgetAll = () => {
     for (const job of made.current) deleteV2Job(job.target, job.id);
@@ -345,6 +361,25 @@ const ToothAlignV2Panel = () => {
   };
 
   const download = (name, data, type) => downloadBlob(new Blob([data], { type }), name);
+  /** The bundle's meshes as STL, converted here (bundleStlZip); `key` names the zip. */
+  const downloadStl = async (kinds, key) => {
+    setStlBusy(key);
+    setStlNote(null);
+    const startedAt = performance.now();
+    try {
+      const { blob, files, notes } = await bundleStlZip(result.bundle, kinds, { jobId: result.id });
+      const name = `toothssm-v2-${result.id}-${key}-stl.zip`;
+      downloadBlob(blob, name);
+      setStlNote({
+        type: notes.length ? 'warn' : 'ok',
+        text: `${name}：${files} 個 STL，${(blob.size / 1048576).toFixed(1)} MB，轉換 ${fmt((performance.now() - startedAt) / 1000)}${notes.length ? `；${notes.join('；')}` : ''}`,
+      });
+    } catch (e) {
+      setStlNote({ type: 'error', text: `STL 轉換失敗：${e.message}` });
+    } finally {
+      setStlBusy(null);
+    }
+  };
   const downloadMember = async (member, name) => {
     const data = await result.bundle.read(member);
     if (data) download(name, data, 'application/json');
@@ -367,6 +402,7 @@ const ToothAlignV2Panel = () => {
   const debris = jaw => (bundle?.labels?.[jaw] ? bundle.labels[jaw].reduce((n, l) => n + (l === 254), 0) : 0);
   const teethSet = jaw => new Set((bundle?.teeth ?? []).filter(t => t.jaw === jaw).map(t => t.fdi));
   const caseReady = Boolean(caseScene.hasUpper || caseScene.hasLower);
+  const stlKinds = bundle ? bundleStlKinds(bundle) : [];
   // the job's jaws (the bundle's manifest): one when its inputs had one jaw only
   const jobJaws = bundle?.manifest?.jaws ? ['upper', 'lower'].filter(jaw => bundle.manifest.jaws[jaw]) : null;
   const oneJaw = jobJaws?.length === 1 ? jobJaws[0] : null;
@@ -387,6 +423,7 @@ const ToothAlignV2Panel = () => {
       排牙時可以在牙位圖上點選「固定牙齒」（<code>fixed_teeth</code>）：那幾顆不旋轉、不平移，其他牙照常排。
       只有一顎的口掃（或牙冠）也可以：只送那一顎就是單顎，三個步驟都只做那一顎，排牙沒有考慮咬合。
       排牙的座標系可以自己指定（<code>occlusal_up</code>、<code>occlusal_forward</code>），不指定就由服務從牙冠算。
+      結果的分牙、生成牙齒、排牙後都可以下載成 STL（在瀏覽器裡從結果包轉，和送出的口掃同一個座標系）。
     </p>
 
     <ToothSsmDocs />
@@ -634,6 +671,16 @@ const ToothAlignV2Panel = () => {
         {bundle.axes && <Button size='small' onClick={() => downloadMember('teeth/axes.json', `axes-${result.id}.json`)}>下載 axes.json</Button>}
         <Tooltip title={`結果包裡的檔案：${bundle.names.join('、')}`}><Tag>{bundle.names.length} 個檔</Tag></Tooltip>
       </div>}
+      {stlKinds.length > 0 && <div className='button-row'>
+        <Tooltip title='結果包裡的網格在這裡轉成 STL（和送出的口掃同一個座標系，單位 mm），不用自己轉 .tri、.trimp。zip 裡的 README.txt 說明每個資料夾'>
+          <span style={{ alignSelf: 'center', borderBottom: '1px dashed #999', cursor: 'help' }}>下載 STL（zip）</span>
+        </Tooltip>
+        {[...stlKinds.map(kind => [kind, [kind], STL_KINDS[kind].label]), ...(stlKinds.length > 1 ? [['all', stlKinds, '全部']] : [])]
+          .map(([key, kinds, label]) => <Tooltip key={key} title={STL_HELP[key]}>
+            <Button size='small' loading={stlBusy === key} disabled={Boolean(stlBusy) && stlBusy !== key} onClick={() => downloadStl(kinds, key)}>{label}</Button>
+          </Tooltip>)}
+      </div>}
+      {stlNote && <div className={`health-line${stlNote.type === 'error' ? ' bad' : ''}`}>{stlNote.text}</div>}
     </section>}
 
     <ToothAlignDisplay sourceColors={false} teethLabel={bundle && !bundle.teeth.length && plan ? '排牙前（牙冠）' : '排牙前'} />
