@@ -33,7 +33,8 @@ import { extractBoundaryLoops, toIndexedPositionGeometry, validateOpenShell } fr
  *   5. The interface's rim gets a point under every column (buildPeekLower conforms the
  *      interface to them), so the last row does not fan out either.
  * The tissue controls (radial offset, bone avoidance) act on the part below the margin as in
- * AbutmentLoft.
+ * AbutmentLoft; an outward offset's waist at the margin is then filled, up onto the shell
+ * (waistFill), unless param.waistFill is false.
  */
 
 const TWO_PI = Math.PI * 2;
@@ -88,6 +89,35 @@ const BASE_SNAP_MM = 0.03;
 /** Bone avoidance rows (mm), as AbutmentLoft. */
 const COLLAR_ROW_MM = 0.1;
 const BONE_AVOID_EPSILON = 1e-3;
+/**
+ * The outward offset's waist fill (see waistFill): the shell's section is taken this far above
+ * J (mm), its outermost point every WAIST_SECTION_BIN_MM of height. Below WAIST_FILL_MIN_MM of
+ * offset nothing is filled.
+ */
+const WAIST_TOP_MM = 5;
+const WAIST_FILL_MIN_MM = 1e-3;
+/** An offset this small fills only part of the way (smoothstep from 0). */
+const WAIST_FILL_RAMP_MM = 0.3;
+/** Along the lower part (u from the margin): filled above the first, not below the second. */
+const WAIST_LOWER_SPAN = [0.4, 0.6];
+const WAIST_SECTION_BIN_MM = 0.02;
+/** The shell's section is followed up from J while the next point is within this (mm, plus 1.5 x its rise). */
+const WAIST_CHAIN_GAP_MM = 0.3;
+/**
+ * Turns of the hull (degrees): fully along the bridge up to the first, not past the second. The
+ * fill goes on up the hull by how far it has turned from the bridge, and blends back below a
+ * corner where it stops (by its turn) over WAIST_TAPER_MM of the profile.
+ */
+const WAIST_TANGENT_DEG = [4, 12];
+const WAIST_TAPER_MM = 1;
+/** A shell vertex this far off the wall's section (by radius at its height, mm) moves fully, past the second not at all. */
+const WAIST_WALL_MM = [0.15, 0.4];
+/**
+ * A point that goes onto the bridge keeps at least this share of its spacing along the profile
+ * there (where the profile goes back along the line): below J (the lower part above the bulge),
+ * and on the shell (little: its vertices go to their nearest points).
+ */
+const WAIST_ORDER_SHARE = [0.5, 0.1];
 
 /**
  * Angle round the axis (right-handed u -> v -> axis, as AbutmentLoft's createAngleFunction),
@@ -732,14 +762,425 @@ const laceByAngle = (upper, lower, triangles) => {
   }
 };
 
+/** The indices of a profile's points on its hull's outer side (largest r), by height. */
+const outerHull = (hs, rs, order) => {
+  const stack = [];
+  for (const i of order) {
+    while (stack.length >= 2) {
+      const o = stack[stack.length - 2];
+      const a = stack[stack.length - 1];
+      if ((hs[a] - hs[o]) * (rs[i] - rs[o]) - (rs[a] - rs[o]) * (hs[i] - hs[o]) >= 0) stack.pop();
+      else break;
+    }
+    stack.push(i);
+  }
+  return stack;
+};
+
+/**
+ * Each column's section of the shell above J (a half-plane through the axis at the column's
+ * angle), as heights and radii against the axis, the outermost point every WAIST_SECTION_BIN_MM
+ * of height, from just above J to WAIST_TOP_MM above it.
+ */
+const shellSections = ({ positions, triangles, center, axis, angles, radialAt, columnJ }) => {
+  const count = angles.length;
+  const start = angles[0];
+  const radial = angles.map(angle => radialAt(angle));
+  const normal = radial.map(r => new THREE.Vector3().crossVectors(axis, r));
+  const jHeight = columnJ.map(p => p.clone().sub(center).dot(axis));
+  const low = Math.min(...jHeight);
+  const high = Math.max(...jHeight) + WAIST_TOP_MM;
+  const vertexCount = positions.length / 3;
+  const height = new Float64Array(vertexCount);
+  const angle = new Float64Array(vertexCount);
+  const offset = new THREE.Vector3();
+  const u = radial[0];
+  const v = new THREE.Vector3().crossVectors(axis, u);
+  for (let i = 0; i < vertexCount; i++) {
+    offset.set(positions[i * 3] - center.x, positions[i * 3 + 1] - center.y, positions[i * 3 + 2] - center.z);
+    height[i] = offset.dot(axis);
+    angle[i] = start + Math.atan2(offset.dot(v), offset.dot(u));
+  }
+  // the first column at or after an angle (unwrapped from start)
+  const firstFrom = a => {
+    let lo = 0;
+    let hi = count;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (angles[mid] < a) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  const bins = angles.map(() => new Map());
+  const p = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const s = [0, 0, 0];
+  const hit = new THREE.Vector3();
+  for (let t = 0; t < triangles.length; t += 3) {
+    const a = triangles[t];
+    const b = triangles[t + 1];
+    const c = triangles[t + 2];
+    if (Math.max(height[a], height[b], height[c]) < low || Math.min(height[a], height[b], height[c]) > high) continue;
+    const db = wrapFrom(angle[b] - angle[a], -Math.PI);
+    const dc = wrapFrom(angle[c] - angle[a], -Math.PI);
+    const span = Math.max(0, db, dc) - Math.min(0, db, dc);
+    if (span > 0.5) continue;
+    const from = wrapFrom(angle[a] + Math.min(0, db, dc), start);
+    [a, b, c].forEach((vertex, k) => p[k].set(positions[vertex * 3], positions[vertex * 3 + 1], positions[vertex * 3 + 2]));
+    for (let step = 0, column = firstFrom(from); step < count; step++, column++) {
+      const wrapped = column >= count;
+      const col = column % count;
+      if (angles[col] + (wrapped ? TWO_PI : 0) > from + span) break;
+      for (let k = 0; k < 3; k++) s[k] = offset.subVectors(p[k], center).dot(normal[col]);
+      for (let k = 0; k < 3; k++) {
+        const k1 = (k + 1) % 3;
+        if ((s[k] < 0) === (s[k1] < 0)) continue;
+        hit.lerpVectors(p[k], p[k1], s[k] / (s[k] - s[k1])).sub(center);
+        const r = hit.dot(radial[col]);
+        const h = hit.dot(axis);
+        if (r <= 0 || h <= jHeight[col] + 0.01 || h > jHeight[col] + WAIST_TOP_MM) continue;
+        const bin = Math.floor(h / WAIST_SECTION_BIN_MM);
+        const kept = bins[col].get(bin);
+        if (!kept || kept.r < r) bins[col].set(bin, { h, r });
+      }
+    }
+  }
+  return bins.map(map => [...map.values()].sort((x, y) => x.h - y.h));
+};
+
+/**
+ * The tissue controls' outward offset bulges the emergence below the margin (AbutmentLoft's
+ * eight control points, 16 u^2 (1-u)^2 here) and leaves the margin and the shell where they
+ * were: the profile goes in at the margin and out again below it (QC 12-03; at +1 mm the margin
+ * sat 0.6 mm inside the line from the bulge to the crown, on 22 shells). So in each column's
+ * profile -- the lower part, the upper part and the shell's section up to WAIST_TOP_MM above J,
+ * in the plane through the axis (radius, height) -- the stretch under the outer hull's edges
+ * that bridge the margin goes onto the hull: from the bulge's flank (or anywhere above its
+ * middle) to a point on the shell, a straight line tangent to both. The fill goes on up the
+ * hull while the hull keeps the bridge's direction (WAIST_TANGENT_DEG), so that a hull vertex
+ * one column has and the next does not changes nothing; a hollow higher up that the hull turns
+ * to cross (a lingual fossa) stays, and below the bulge's middle nothing changes.
+ * A point moves to the nearest point of its hull edge, so a point already on it stays (by arc
+ * length it would slide along the line, by as much as the stretch's length changes from one
+ * column to the next: folds), kept in order along it with some of its spacing along the
+ * profile (where the margin is barely above a flat seat the lower part runs out almost level,
+ * back along the line; WAIST_ORDER_SHARE). Below a corner of the hull where the fill stops, and below the window's top,
+ * it blends back over WAIST_TAPER_MM; a small offset moves the points only part of the way
+ * (WAIST_FILL_RAMP_MM), so the fill grows from nothing.
+ * On 23 shells at +0.5 to +3 mm: the waist 0.6 mm -> under 0.05 mm, the profile's dip 81 -> under
+ * 5 degrees, no fold; the remaining creases (up to 80 degrees) are the bulge's own top where the
+ * emergence is a few tenths of a millimetre tall (without the fill: folds of 136-158 degrees).
+ * The lower and upper parts' samples move in place (their arc lengths redone, so the rows stay
+ * even); displaceShell moves a shell vertex as the two columns either side of it, by angle.
+ * @returns {{ displaceShell: (point: THREE.Vector3) => boolean, record: object }}
+ */
+const waistFill = ({ upper, lower, radialOffset, sections, angles, center, axis, angleOf, rimHeightAt }) => {
+  const count = angles.length;
+  const offset = new THREE.Vector3();
+  const radial = new THREE.Vector3();
+  // radius and height against the axis, and the radial direction (into `radial`)
+  const cyl = point => {
+    offset.subVectors(point, center);
+    const h = offset.dot(axis);
+    radial.copy(offset).addScaledVector(axis, -h);
+    const r = radial.length();
+    if (r > 1e-9) radial.divideScalar(r);
+    return { h, r };
+  };
+  const share = THREE.MathUtils.smoothstep(radialOffset, 0, WAIST_FILL_RAMP_MM);
+  const tables = [];
+  let most = 0;
+  let top = 0;
+  let atMargin = 0;
+  let corner = 0;
+  let tapered = 0;
+  for (let c = 0; c < count; c++) {
+    // bottom to top: the lower part from the interface, the upper part from the margin, the shell
+    const hs = [];
+    const rs = [];
+    const lowerPts = lower.profiles[c].pts;
+    const last = lowerPts.length - 1;
+    for (let k = last; k >= 0; k--) {
+      const { h, r } = cyl(lowerPts[k]);
+      hs.push(h);
+      rs.push(r);
+    }
+    const marginIndex = last;
+    const middleIndex = Math.round(last * (1 - (WAIST_LOWER_SPAN[0] + WAIST_LOWER_SPAN[1]) / 2));
+    const upperPts = upper.profiles[c].pts;
+    for (let k = upperPts.length - 2; k >= 0; k--) {
+      const { h, r } = cyl(upperPts[k]);
+      hs.push(h);
+      rs.push(r);
+    }
+    const jIndex = hs.length - 1;
+    // the shell's section from J up, as one chain: a point too far off the last one kept is
+    // another part of the shell the half-plane cuts (near the axis, or over the top)
+    let lastH = hs[jIndex];
+    let lastR = rs[jIndex];
+    for (const { h, r } of sections[c]) {
+      if (h - lastH > WAIST_CHAIN_GAP_MM) break;
+      if (Math.abs(r - lastR) > WAIST_CHAIN_GAP_MM + 1.5 * (h - lastH)) continue;
+      hs.push(h);
+      rs.push(r);
+      lastH = h;
+      lastR = r;
+    }
+    const n = hs.length;
+    const order = hs.map((_, i) => i).sort((a, b) => hs[a] - hs[b] || rs[a] - rs[b]);
+    const hull = outerHull(hs, rs, order);
+    // the hull's run that bridges the margin: its edges that start at or below the margin and
+    // end above the bulge's middle (by place along the profile)
+    let first = -1;
+    let end = -1;
+    for (let k = 0; k + 1 < hull.length; k++) {
+      const lo = Math.min(hull[k], hull[k + 1]);
+      const hi = Math.max(hull[k], hull[k + 1]);
+      if (lo <= marginIndex && hi > middleIndex) {
+        if (first < 0) first = k;
+        end = k + 1;
+      }
+    }
+    const dh = new Float64Array(n);
+    const dr = new Float64Array(n);
+    if (first >= 0) {
+      // arc length along the profile, for the blends
+      const arc = new Float64Array(n);
+      for (let i = 1; i < n; i++) arc[i] = arc[i - 1] + Math.hypot(hs[i] - hs[i - 1], rs[i] - rs[i - 1]);
+      const direction = (i, j) => Math.atan2(rs[j] - rs[i], hs[j] - hs[i]);
+      const between = (a1, a2) => {
+        let d = Math.abs(a2 - a1);
+        if (d > Math.PI) d = TWO_PI - d;
+        return THREE.MathUtils.radToDeg(d);
+      };
+      const turn = (i, j, k) => between(direction(i, j), direction(j, k));
+      // the next hull vertex at least 0.2 mm on (the profile's own samples are too close for a
+      // direction), by place on the hull
+      const away = (k, step) => {
+        for (let j = k + step; j >= 0 && j < hull.length; j += step) {
+          if (Math.hypot(hs[hull[j]] - hs[hull[k]], rs[hull[j]] - rs[hull[k]]) >= 0.2) return j;
+        }
+        return -1;
+      };
+      for (let k = first + 1; k < end; k++) {
+        const before = Math.hypot(hs[hull[k]] - hs[hull[k - 1]], rs[hull[k]] - rs[hull[k - 1]]);
+        const after = Math.hypot(hs[hull[k + 1]] - hs[hull[k]], rs[hull[k + 1]] - rs[hull[k]]);
+        if (before > 0.2 && after > 0.2) corner = Math.max(corner, turn(hull[k - 1], hull[k], hull[k + 1]));
+      }
+      // the run goes on up the hull while the hull keeps the bridge's direction: an edge fills
+      // by how far it has turned from it (fully up to WAIST_TANGENT_DEG[0], not past [1]), so a
+      // vertex that only just makes the hull (a neighbouring column's bridge runs past it)
+      // changes nothing
+      const edgeWeight = new Float64Array(hull.length);
+      for (let k = first; k < end; k++) edgeWeight[k] = 1;
+      const back = away(end, -1);
+      const reference = direction(hull[back < first ? first : back], hull[end]);
+      let reach = end;
+      for (let k = end, w = 1; k + 1 < hull.length; k++) {
+        const ahead = away(k, 1);
+        const bent = between(reference, direction(hull[k], hull[ahead < 0 ? hull.length - 1 : ahead]));
+        w = Math.min(w, 1 - THREE.MathUtils.smoothstep(bent, WAIST_TANGENT_DEG[0], WAIST_TANGENT_DEG[1]));
+        if (w < 1e-3) break;
+        edgeWeight[k] = w;
+        reach = k + 1;
+      }
+      const placeOnHull = new Map();
+      for (let k = first; k <= reach; k++) placeOnHull.set(hull[k], k);
+      const stops = hull.slice(first, reach + 1).sort((x, y) => x - y);
+      const from = stops[0];
+      const to = stops[stops.length - 1];
+      // each point's share by the edge over it
+      const weight = new Float64Array(n);
+      for (let k = 0; k + 1 < stops.length; k++) {
+        const p0 = placeOnHull.get(stops[k]);
+        const p1 = placeOnHull.get(stops[k + 1]);
+        let w = 1;
+        for (let e = Math.min(p0, p1); e < Math.max(p0, p1); e++) w = Math.min(w, edgeWeight[e]);
+        for (let i = stops[k] + 1; i < stops[k + 1]; i++) weight[i] = w;
+      }
+      // where the fill stops at a corner of the hull (it turns there, against its vertices at
+      // least 0.2 mm either side; past the window's top it stops for good), the fill blends
+      // back below it over WAIST_TAPER_MM of the profile, by how much stops there: no crease.
+      // Where the hull curves on smoothly, nothing: the profile is on it there anyway.
+      const creases = [];
+      for (let k = first + 1; k <= reach; k++) {
+        const drop = edgeWeight[k - 1] - (k < reach ? edgeWeight[k] : 0);
+        if (drop < 1e-3) continue;
+        const behind = away(k, -1);
+        const ahead = away(k, 1);
+        const sharp = ahead < 0 ? 1
+          : THREE.MathUtils.smoothstep(turn(hull[behind < 0 ? 0 : behind], hull[k], hull[ahead]), WAIST_TANGENT_DEG[0], WAIST_TANGENT_DEG[1]);
+        if (drop * sharp > 1e-3) creases.push({ at: arc[hull[k]], strength: drop * sharp });
+      }
+      const blended = Float64Array.from(weight);
+      let kept = 1;
+      for (let i = from + 1; i < to; i++) {
+        for (const { at, strength } of creases) {
+          const ahead = at - arc[i];
+          if (ahead <= 0 || ahead >= WAIST_TAPER_MM) continue;
+          blended[i] *= 1 - strength * (1 - THREE.MathUtils.smoothstep(ahead / WAIST_TAPER_MM, 0, 1));
+        }
+        if (weight[i] > 1e-3) kept = Math.min(kept, blended[i] / weight[i]);
+      }
+      // the run's bottom end above the bulge's middle (the bulge is not on the hull) blends
+      // back too, by the hull's turn there
+      const below = away(first, -1);
+      const blendBottom = from <= middleIndex ? 0
+        : below < 0 ? 1 : THREE.MathUtils.smoothstep(turn(hull[below], hull[first], hull[first + 1]), WAIST_TANGENT_DEG[0], WAIST_TANGENT_DEG[1]);
+      if (kept < 0.5 || blendBottom > 0.5) tapered++;
+      // each stretch of the profile between two of the run's vertices (by place along it) goes
+      // onto the straight line between them: to the nearest point, so that a point already on
+      // the line stays (by arc length it would slide along it, by how long the stretch is, and
+      // that jumps where a neighbouring column's run ends elsewhere), kept in order with some of
+      // its spacing along the profile, so that it cannot fold over where the profile runs in
+      // almost level (the lower part over a flat seat goes back along the line)
+      const place = new Float64Array(n);
+      // in order from place[from] to place[to] (both kept), each step at least its share of the
+      // spacing along the profile, scaled down to fit
+      const keepInOrder = (from, to, lineLength, nearest) => {
+        const spacing = from >= jIndex ? WAIST_ORDER_SHARE[1] : WAIST_ORDER_SHARE[0];
+        const span = place[to] - place[from];
+        const room = spacing * (arc[to] - arc[from]);
+        const scale = lineLength > 1e-9 && room > 1e-9 ? Math.min(1 / lineLength, (0.9 * span) / room) : 0;
+        const gap = i => spacing * (arc[i] - arc[i - 1]) * scale;
+        for (let i = from + 1; i < to; i++) place[i] = Math.max(nearest(i), place[i - 1] + gap(i));
+        for (let i = to - 1; i > from; i--) place[i] = Math.min(place[i], place[i + 1] - gap(i + 1));
+      };
+      for (let k = 0; k + 1 < stops.length; k++) {
+        const a = stops[k];
+        const b = stops[k + 1];
+        const lineH = hs[b] - hs[a];
+        const lineR = rs[b] - rs[a];
+        const line2 = lineH * lineH + lineR * lineR;
+        const lineLength = Math.sqrt(line2);
+        const nearest = i => (line2 > 1e-12
+          ? THREE.MathUtils.clamp(((hs[i] - hs[a]) * lineH + (rs[i] - rs[a]) * lineR) / line2, 0, 1) : 0);
+        place[a] = 0;
+        place[b] = 1;
+        // J (the shell's cut, where the lower and upper parts meet the shell's vertices) stays at
+        // its nearest point, and each side is kept in order on its own: below it, the points go
+        // where they may (the rows are laid out along the moved profile anew); above it the
+        // shell's vertices go to their nearest points, with nothing pushed up from below
+        if (a < jIndex && jIndex < b) {
+          place[jIndex] = THREE.MathUtils.clamp(nearest(jIndex), 0.02, 0.98);
+          keepInOrder(a, jIndex, lineLength, nearest);
+          keepInOrder(jIndex, b, lineLength, nearest);
+        } else {
+          keepInOrder(a, b, lineLength, nearest);
+        }
+        for (let i = a + 1; i < b; i++) {
+          const f = place[i];
+          let w = share * blended[i];
+          if (i < marginIndex) w *= 1 - THREE.MathUtils.smoothstep((marginIndex - i) / last, WAIST_LOWER_SPAN[0], WAIST_LOWER_SPAN[1]);
+          if (blendBottom) w *= 1 - blendBottom * (1 - THREE.MathUtils.smoothstep((arc[i] - arc[from]) / WAIST_TAPER_MM, 0, 1));
+          dh[i] = (hs[a] + lineH * f - hs[i]) * w;
+          dr[i] = (rs[a] + lineR * f - rs[i]) * w;
+        }
+      }
+    }
+
+    // the lower and upper parts' samples moved, their arc lengths redone
+    const move = (pts, k, i) => {
+      if (!dh[i] && !dr[i]) return;
+      cyl(pts[k]);
+      pts[k].addScaledVector(radial, dr[i]).addScaledVector(axis, dh[i]);
+    };
+    for (let k = 0; k <= last; k++) move(lowerPts, k, last - k);
+    for (let k = 0; k < upperPts.length - 1; k++) move(upperPts, k, jIndex - k);
+    upperPts[upperPts.length - 1].copy(lowerPts[0]);
+    for (const profile of [lower.profiles[c], upper.profiles[c]]) {
+      for (let k = 1; k < profile.pts.length; k++) profile.arc[k] = profile.arc[k - 1] + profile.pts[k].distanceTo(profile.pts[k - 1]);
+    }
+    lower.lengths[c] = lower.profiles[c].arc[last];
+    upper.lengths[c] = upper.profiles[c].arc[upperPts.length - 1];
+
+    // what a shell vertex takes, by height: from the margin up (J's height changes from column
+    // to column, so a vertex on J can be below its neighbour column's J)
+    let shellEnd = jIndex;
+    for (let i = jIndex; i < n; i++) if (dh[i] || dr[i]) shellEnd = i + 1;
+    const tableEnd = Math.min(n, shellEnd + 1);
+    const piece = values => Float64Array.from({ length: tableEnd - marginIndex }, (_, k) => values[marginIndex + k]);
+    tables.push(shellEnd > jIndex || dh[jIndex] || dr[jIndex] ? { h: piece(hs), r: piece(rs), dh: piece(dh), dr: piece(dr) } : null);
+    const rimH = rimHeightAt(angles[c]);
+    for (let i = 0; i < n; i++) {
+      const amount = Math.hypot(dh[i], dr[i]);
+      most = Math.max(most, amount);
+      if (amount > 0.02) top = Math.max(top, hs[i] + dh[i] - rimH);
+    }
+    atMargin = Math.max(atMargin, Math.hypot(dh[marginIndex], dr[marginIndex]));
+  }
+
+  const at = (c, h) => {
+    const table = tables[c];
+    if (!table || h < table.h[0] - 0.02 || h >= table.h[table.h.length - 1]) return null;
+    let lo = 0;
+    let hi = table.h.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (table.h[mid] <= h) lo = mid;
+      else hi = mid;
+    }
+    const span = table.h[hi] - table.h[lo];
+    const t = span > 1e-9 ? THREE.MathUtils.clamp((h - table.h[lo]) / span, 0, 1) : 0;
+    return {
+      dh: table.dh[lo] + (table.dh[hi] - table.dh[lo]) * t,
+      dr: table.dr[lo] + (table.dr[hi] - table.dr[lo]) * t,
+      r: table.r[lo] + (table.r[hi] - table.r[lo]) * t,
+    };
+  };
+  const start = angles[0];
+  return {
+    displaceShell: point => {
+      const angle = angleOf(point);
+      const wrapped = wrapFrom(angle, start);
+      let c0;
+      let c1;
+      let t;
+      if (wrapped >= angles[count - 1]) {
+        c0 = count - 1;
+        c1 = 0;
+        const gap = start + TWO_PI - angles[count - 1];
+        t = gap > 1e-9 ? (wrapped - angles[count - 1]) / gap : 0;
+      } else {
+        let lo = 0;
+        let hi = count - 1;
+        while (hi - lo > 1) {
+          const mid = (lo + hi) >> 1;
+          if (angles[mid] <= wrapped) lo = mid;
+          else hi = mid;
+        }
+        c0 = lo;
+        c1 = hi;
+        const gap = angles[c1] - angles[c0];
+        t = gap > 1e-9 ? (wrapped - angles[c0]) / gap : 0;
+      }
+      if (!tables[c0] && !tables[c1]) return false;
+      const { h, r } = cyl(point);
+      const a = at(c0, h);
+      const b = at(c1, h);
+      if (!a && !b) return false;
+      // only the outer wall: not the occlusal side or a part near the axis at the same height
+      const wallR = a && b ? a.r * (1 - t) + b.r * t : (a ?? b).r;
+      const onWall = 1 - THREE.MathUtils.smoothstep(Math.abs(r - wallR), WAIST_WALL_MM[0], WAIST_WALL_MM[1]);
+      const dhAt = ((a?.dh ?? 0) * (1 - t) + (b?.dh ?? 0) * t) * onWall;
+      const drAt = ((a?.dr ?? 0) * (1 - t) + (b?.dr ?? 0) * t) * onWall;
+      if (!dhAt && !drAt) return false;
+      point.addScaledVector(radial, drAt).addScaledVector(axis, dhAt);
+      return true;
+    },
+    record: { most_mm: most, top_mm: top, margin_mm: atMargin, corner_deg: corner, tapered },
+  };
+};
+
 /**
  * @param {object} options
  * @param {object} options.prepared prepareAbutmentCrown's result (not changed)
  * @param {THREE.BufferGeometry} options.baseGeometry the interface, placed (world)
  * @param {THREE.Vector3} options.implantAxis toward the occlusal side
  * @param {THREE.Vector3} options.implantCenter the platform
- * @param {{ tissueOffsets: { radial: number, axial: number }[], boneAvoid: number }} options.param
- *   AbutmentLoft's design parameters (only a uniform radial offset is used here)
+ * @param {{ tissueOffsets: { radial: number, axial: number }[], boneAvoid: number, waistFill?: boolean }} options.param
+ *   AbutmentLoft's design parameters (only a uniform radial offset is used here); waistFill
+ *   false leaves an outward offset's waist as it is
  * @returns {{ geometry: THREE.BufferGeometry|null, error?: string, record?: object }}
  *   the shell above J plus the lower part, one open boundary: the interface's rim with a
  *   point under every column (conform the interface to it before merging the two).
@@ -968,18 +1409,18 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
   const top = new THREE.Vector3();
   const topDerivative = new THREE.Vector3();
   const radial = new THREE.Vector3();
-  const lowerAt = (c, u, target) => {
+  const lowerAt = (c, u, target, offset = radialOffset) => {
     const w = u * u * (3 - 2 * u);
     top.lerpVectors(marginAt[c], smoothMargin[c], w);
     topDerivative.lerpVectors(marginDerivative[c], smoothDerivative[c], w).multiplyScalar(spans[c][1]);
     hermite(top, topDerivative, raisedAt[c], bottomTangentAt[c].clone().multiplyScalar(spans[c][1]), u, target);
-    if (radialOffset) target.addScaledVector(radialAt(angles[c], radial), radialOffset * 16 * u * u * (1 - u) * (1 - u));
+    if (offset) target.addScaledVector(radialAt(angles[c], radial), offset * 16 * u * u * (1 - u) * (1 - u));
     return target;
   };
 
   // Rows at even arc length along each profile; the margin is a row.
   const fine = 48;
-  const sampleRows = (evaluate, rows) => {
+  const sampleRows = evaluate => {
     const out = [];
     const lengths = [];
     for (let c = 0; c < columnCount; c++) {
@@ -1005,6 +1446,27 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
   const upper = sampleRows(upperAt);
   const lower = sampleRows(lowerAt);
   lap('sample');
+
+  // An outward offset: its waist at the margin filled, up onto the shell (waistFill). The
+  // profiles' samples and the shell's vertices move now.
+  let fill = null;
+  if (radialOffset > WAIST_FILL_MIN_MM && param?.waistFill !== false) {
+    const sections = shellSections({ positions, triangles, center: implantCenter, axis, angles, radialAt, columnJ });
+    fill = waistFill({
+      upper, lower, radialOffset, sections, angles, center: implantCenter, axis, angleOf,
+      rimHeightAt: angle => rimSampler.number(rimHeights, angle),
+    });
+    const shellPoint = new THREE.Vector3();
+    for (let i = 0; i < positions.length; i += 3) {
+      shellPoint.set(positions[i], positions[i + 1], positions[i + 2]);
+      if (fill.displaceShell(shellPoint)) {
+        positions[i] = shellPoint.x;
+        positions[i + 1] = shellPoint.y;
+        positions[i + 2] = shellPoint.z;
+      }
+    }
+    lap('fill');
+  }
   const rowsFor = (lengths, [low, high]) => THREE.MathUtils.clamp(Math.ceil(Math.max(...lengths) / ROW_SPACING_MM), low, high);
   const upperRows = rowsFor(upper.lengths, UPPER_ROWS);
   const lowerRows = rowsFor(lower.lengths, LOWER_ROWS);
@@ -1095,7 +1557,9 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
   const drawnSampler = new AngleSampler(drawn, angleOf);
   const drawnCount = drawn.length;
   const drawnReach = Math.min(drawnCount, 24);
-  marginAt.forEach((m, c) => {
+  marginAt.forEach((before, c) => {
+    // the margin row (moved by the waist fill, if any)
+    const m = fill ? lower.profiles[c].pts[0] : before;
     const { i0 } = drawnSampler.locate(angles[c]);
     let best = Infinity;
     for (let k = -drawnReach; k <= drawnReach; k++) {
@@ -1116,6 +1580,13 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
       j_height_mm: J_HEIGHT_MM,
       margin_off_mm: marginOff,
       margin_fair_mm: fairMove,
+      // the outward offset's waist fill: the most, how high above the rim it reaches (> 0.02
+      // mm), how much at the margin; null without one
+      waist_fill_mm: fill ? fill.record.most_mm : null,
+      waist_fill_top_mm: fill ? fill.record.top_mm : null,
+      waist_fill_margin_mm: fill ? fill.record.margin_mm : null,
+      waist_corner_deg: fill ? fill.record.corner_deg : null,
+      waist_tapered: fill ? fill.record.tapered : null,
       guarded,
       j_edge_mm: [Math.min(...jEdges), Math.max(...jEdges)],
       j_move_mm: jMove,

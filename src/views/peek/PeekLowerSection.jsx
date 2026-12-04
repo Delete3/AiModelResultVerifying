@@ -272,6 +272,17 @@ const PeekLowerSection = ({
 
     <div className='peek-group-title'>穿齦段（對應 AIrDesign 的 Abutment 設計）</div>
     {slider('radial_mm', '整體外擴（+）／內縮（−）', { '-1': '−1', 0: '0', 3: '+3' })}
+    <Checkbox
+      checked={params.waist_fill !== false}
+      onChange={e => set('waist_fill', e.target.checked)}
+      disabled={disabled || (params.loft ?? 'smooth') !== 'smooth'}
+    >
+      外擴時拉直接到外壁（margin 不留腰身）
+    </Checkbox>
+    <p className='panel-note'>
+      只有新版放樣。外擴時，從穿齦段鼓起處拉一直線接到牙冠外壁，margin 附近的外壁跟著往外補，輪廓不再在 margin 凹一圈；
+      margin 那一圈會跟著往外移。不勾＝只有 margin 下方外擴（AIrDesign 的做法）。
+    </p>
     {slider('bone_avoid_mm', 'Bone avoidance（介面上方直上）', { 0: '0', 2: '2' })}
 
     <div className='button-row'>
@@ -312,6 +323,8 @@ const PeekLowerSection = ({
           : '未偵測到'}
         {' · '}介面直徑 {fmt(record.stitched_rim_mm)} mm
         {record.smooth && ` · 下緣離 margin 最多 ${fmt(record.smooth.margin_off_mm)} mm`}
+        {record.smooth?.waist_fill_mm > 0
+          && ` · 拉直接外壁：最多補 ${fmt(record.smooth.waist_fill_mm)} mm，補到 margin 上方 ${fmt(record.smooth.waist_fill_top_mm, 1)} mm`}
       </div>
       {shell && <div className='peek-meta'>
         外壁整理：合併 {shell.merged} 點、移除 {shell.dropped + shell.peeled} 面

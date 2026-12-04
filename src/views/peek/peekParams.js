@@ -25,6 +25,10 @@ const PEEK_CHOICE_DEFAULTS = {
   axis_vector_from: null, // 'view' when 「設為目前視角」 set it, else typed
   position: 'margin', // under the margin's centre, or 'tunnel' (the soft-tissue tunnel's bottom)
   loft: 'smooth', // smoothLoft.js (新版), or 'airdesign' (AbutmentLoft.js, AIrDesign 原版)
+  // 新版 only: an outward offset (radial_mm > 0) fills the waist it leaves at the margin -- a
+  // straight line from the bulge up to the crown's outer wall (smoothLoft.js waistFill, QC
+  // 2026-12-03); false leaves the waist, as AIrDesign does.
+  waist_fill: true,
 };
 
 // Everything the PEEK lower part is built from. null in a placement value is "auto": an
