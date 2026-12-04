@@ -62,6 +62,8 @@ const combinationOf = steps => V2_STEPS.filter(s => steps.includes(s.key)).map(s
 const V2_SCAN_FORMATS = ['stl', 'ply', 'obj', 'tri'];
 
 const gzip = async blob => new Response(blob.stream().pipeThrough(new CompressionStream('gzip'))).blob();
+const gunzip = async data => new Uint8Array(await new Response(new Blob([data]).stream()
+  .pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 
 /** The service's refusal ({code, detail, missing}) or the dispatcher's ({error: {code, message}}). */
 const describeV2Error = error => {
@@ -382,20 +384,34 @@ const readCrownsZip = async file => {
     const m = name.split('/').pop().match(CROWN_FILE);
     if (!m || m[2].toLowerCase() === 'obj') return null;
     let data = await zip.read(name);
-    if (m[3]) {
-      data = new Uint8Array(await new Response(new Blob([data]).stream()
-        .pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
-    }
+    if (m[3]) data = await gunzip(data);
     return parseMesh(`${m[1]}.${m[2].toLowerCase()}`, data);
   };
   return { teeth, ignored, problems, notes, geometry };
 };
 
-/** A bundle's scan of one jaw as a File (setRaw reads it by name), or null. */
-const bundleScanFile = async (bundle, jaw) => {
-  const name = bundle.names.find(n => new RegExp(`^scan/${jaw}\\.(stl|ply|tri)$`).test(n));
+/**
+ * A bundle's scan of one jaw: { name (without .gz, e.g. upper.stl), ext, data (unzipped; null for .obj) }, or null.
+ * The bundle keeps the scan as it was sent, so a scan sent gzipped is scan/<jaw>.<ext>.gz (eztest
+ * gzips what it sends); a crowns job's merged scan is the service's own scan/<jaw>.stl.
+ */
+const bundleScan = async (bundle, jaw) => {
+  const pattern = new RegExp(`^scan/${jaw}\\.(stl|ply|obj|tri)(\\.gz)?$`, 'i');
+  const listed = bundle.manifest?.jaws?.[jaw]?.scan?.file;
+  const name = pattern.test(listed ?? '') && bundle.names.includes(listed) ? listed : bundle.names.find(n => pattern.test(n));
   if (!name) return null;
-  return new File([await bundle.read(name)], name.split('/').pop());
+  const [, format, gz] = name.match(pattern);
+  const ext = format.toLowerCase();
+  // .obj is not read in this tab: left unread
+  if (ext === 'obj') return { name: `${jaw}.obj`, ext, data: null };
+  const data = await bundle.read(name);
+  return { name: `${jaw}.${ext}`, ext, data: gz ? await gunzip(data) : data };
+};
+
+/** A bundle's scan of one jaw as a File (setRaw reads it by name), or null (none, or .obj, which setRaw cannot read). */
+const bundleScanFile = async (bundle, jaw) => {
+  const scan = await bundleScan(bundle, jaw);
+  return scan && scan.ext !== 'obj' ? new File([scan.data], scan.name) : null;
 };
 
 /**
@@ -489,10 +505,12 @@ const bundleStlKinds = bundle => Object.keys(STL_KINDS).filter(kind => (kind ===
 
 const meshOf = geometry => ({ position: geometry.getAttribute('position').array, index: geometry.getIndex()?.array ?? null });
 
-/** A bundle's scan of one jaw, as it was sent (scan/<jaw>.stl / .ply / .tri), or null (.obj is not read here). */
+/** A bundle's scan of one jaw as a mesh: { mesh } ({ mesh: null, why } when there is none, or it is .obj, which is not read here). */
 const bundleScanMesh = async (bundle, jaw) => {
-  const name = bundle.names.find(n => new RegExp(`^scan/${jaw}\\.(stl|ply|tri)$`).test(n));
-  return name ? meshOf(parseMesh(name, await bundle.read(name))) : null;
+  const scan = await bundleScan(bundle, jaw);
+  if (!scan) return { mesh: null, why: `結果包裡沒有 scan/${jaw} 的口掃` };
+  if (scan.ext === 'obj') return { mesh: null, why: '結果包的口掃是 .obj，這裡讀不了（.stl / .ply / .tri 才讀）' };
+  return { mesh: meshOf(parseMesh(scan.name, scan.data)) };
 };
 
 const stlReadme = (bundle, kinds, jobId, notes) => {
@@ -538,9 +556,9 @@ const bundleStlZip = async (bundle, kinds, { jobId = '' } = {}) => {
     const teeth = bundle.teeth.filter(t => t.jaw === jaw).sort((a, b) => a.fdi - b.fdi);
     const wantsAligned = kinds.includes('aligned') && bundle.plan && (hasTeeth ? teeth.length : labels);
     const needsScan = labels && (kinds.includes('segment') || (wantsAligned && !hasTeeth));
-    const scan = needsScan ? await bundleScanMesh(bundle, jaw) : null;
+    const { mesh: scan, why } = needsScan ? await bundleScanMesh(bundle, jaw) : { mesh: null };
     if (needsScan && !scan) {
-      notes.push(`${jaw === 'upper' ? '上顎' : '下顎'}：結果包的口掃不是 .stl / .ply / .tri，這裡讀不了，這一顎沒有分牙${wantsAligned && !hasTeeth ? '和排牙後' : ''}的 STL`);
+      notes.push(`${jaw === 'upper' ? '上顎' : '下顎'}：${why}，這一顎沒有分牙${wantsAligned && !hasTeeth ? '和排牙後' : ''}的 STL`);
     }
     if (kinds.includes('segment') && scan) {
       for (const [label, stl] of stlByLabels(scan, labels, { header: label => `${tag} segment ${jaw} ${label}` })) {
@@ -569,7 +587,7 @@ const bundleStlZip = async (bundle, kinds, { jobId = '' } = {}) => {
       }
     }
   }
-  if (!entries.length) throw new Error('這個結果包沒有可以轉的網格');
+  if (!entries.length) throw new Error(`這個結果包沒有可以轉的網格${notes.length ? `：${notes.join('；')}` : ''}`);
   const files = entries.length;
   entries.unshift({ name: 'README.txt', data: stlReadme(bundle, kinds, jobId, notes) });
   return { blob: await zipFiles(entries), files, notes };
