@@ -95,6 +95,16 @@ class AbutmentBuilder {
   }
 
   /**
+   * Where `params` put the implant on this job, without building anything: placeImplant alone,
+   * instant, so the implant on screen can follow the controls (and a drag) while the abutment
+   * waits for them to settle.
+   * @returns {ReturnType<typeof placeImplant>|null}
+   */
+  place(params) {
+    return this.job ? placeImplant(this.job.site, params, this.job.axis) : null;
+  }
+
+  /**
    * @param {object} params peekParams.js's PEEK_DEFAULTS with the user's changes
    * @param {{ system: string, type: string, subtype: string }|null} library a library part,
    *   or null for the generic base

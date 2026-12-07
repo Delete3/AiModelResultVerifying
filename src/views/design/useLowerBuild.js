@@ -12,7 +12,8 @@ const REBUILD_DELAY_MS = 350;
  * `createBuilder` makes the builder (setJob / build / dispose / hasJob); `draw(solid, tibase)` and
  * `clear()` put the result on screen or take it off.
  *
- * Returns { state (the last build), busy, error, hasJob, setJob(args), drop(), rebuild }.
+ * Returns { state (the last build), busy, error, hasJob, setJob(args), drop(), rebuild, place(params) }:
+ * place is the builder's own instant placement (the custom abutment's implant), or null.
  */
 const useLowerBuild = ({ createBuilder, draw, clear, enabled, params, part }) => {
   const builder = useRef(null);
@@ -83,7 +84,9 @@ const useLowerBuild = ({ createBuilder, draw, clear, enabled, params, part }) =>
     return () => clearTimeout(timer);
   }, [hasJob, enabled, rebuild]);
 
-  return { state, busy, error, hasJob, setJob, drop, rebuild };
+  const place = useCallback(placeParams => builder.current?.place?.(placeParams) ?? null, []);
+
+  return { state, busy, error, hasJob, setJob, drop, rebuild, place };
 };
 
 export default useLowerBuild;

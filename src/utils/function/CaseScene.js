@@ -28,6 +28,11 @@ const CROWN_TRANSLUCENT_OPACITY = 0.3;
 // is, as an STL looks there, instead of normals averaged over shared vertices, which hid the mesh's
 // facets (the user, 2026-12-03). Display only: geometry, picking and downloads are unchanged.
 const SURFACE = { roughness: 0.45, metalness: 0.05, flatShading: true, side: THREE.DoubleSide };
+// The custom abutment see-through (「支台齒」 step 6), to see the implant axis and the interface inside.
+const ABUTMENT_TRANSLUCENT_OPACITY = 0.4;
+// What a section through the implant cuts: every model, the scans too -- uncut, the neighbouring teeth
+// and the gum stand between the camera and the cut (tried 2026-12-07). The margin line is not cut.
+const SECTION_SLOTS = ['upper', 'lower', 'crown', 'stump', 'abutment', 'peek', 'tibase'];
 // The insertion direction arrow, as AIrDesign draws it: green, 10 mm.
 const INSERTION_COLOR = 0x2fb344;
 const INSERTION_LENGTH = 10;
@@ -58,6 +63,10 @@ class CaseScene {
     // Set while a PEEK crown has hidden the crown and stump it contains; see setPeek.
     this.peekHid = false;
     this.translucent = false;
+    // Step 6 of 「支台齒」: a section through the implant (a THREE.Plane, or null) and the custom
+    // abutment see-through; both outlive a rebuild. See setSection, setAbutmentTranslucent.
+    this.section = null;
+    this.abutmentTranslucent = false;
     /** @type {Line2|null} */
     this.referenceRing = null;
     // Bumped whenever a scan mesh is replaced, so anything holding on to a mesh (the margin
@@ -137,6 +146,7 @@ class CaseScene {
     });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = `scan-${jaw}`;
+    this.applySection(mesh);
     Editor.scene.add(mesh);
 
     this.meshes[jaw] = mesh;
@@ -243,6 +253,7 @@ class CaseScene {
     const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ ...SURFACE, color: CROWN_COLOR }));
     mesh.name = 'crown';
     this.applyCrownLook(mesh, translucent);
+    this.applySection(mesh);
     mesh.visible = this.visible.crown;
     Editor.scene.add(mesh);
     this.meshes.crown = mesh;
@@ -318,6 +329,7 @@ class CaseScene {
     }));
     mesh.name = 'virtual-stump';
     mesh.renderOrder = 1;
+    this.applySection(mesh);
     mesh.visible = this.visible.stump;
     Editor.scene.add(mesh);
     this.meshes.stump = mesh;
@@ -341,6 +353,7 @@ class CaseScene {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = slot;
     mesh.renderOrder = renderOrder;
+    this.applySection(mesh);
     mesh.visible = this.visible[slot];
     Editor.scene.add(mesh);
     this.meshes[slot] = mesh;
@@ -432,7 +445,8 @@ class CaseScene {
   setCustomAbutment(abutmentGeometry, tibaseGeometry = null) {
     // Flat-shaded like everything here (SURFACE): the builder welds the mesh and smooths its
     // normals, which hid the facets QC checks (the shoulder's mesh, 2026-12-01).
-    this.setSolid('abutment', abutmentGeometry, new THREE.MeshStandardMaterial({ ...SURFACE, color: ABUTMENT_COLOR }), 2);
+    const mesh = this.setSolid('abutment', abutmentGeometry, new THREE.MeshStandardMaterial({ ...SURFACE, color: ABUTMENT_COLOR }), 2);
+    if (mesh) this.applyAbutmentLook(mesh);
     this.setSolid('tibase', tibaseGeometry, new THREE.MeshStandardMaterial({ ...SURFACE, color: TIBASE_COLOR }), 4);
     this.customAbutment = true;
     if (!this.abutmentHid) {
@@ -460,6 +474,47 @@ class CaseScene {
       if (this.meshes.stump) this.meshes.stump.visible = true;
     }
     if (!silent) this.emit();
+  }
+
+  /**
+   * The custom abutment see-through, or solid again: to see the implant's axis, the interface
+   * and the titanium base inside it. Kept for the next rebuild. No emit, as for the arrow below.
+   */
+  setAbutmentTranslucent(translucent) {
+    this.abutmentTranslucent = translucent;
+    if (this.customAbutment && this.meshes.abutment) this.applyAbutmentLook(this.meshes.abutment);
+  }
+
+  applyAbutmentLook(mesh) {
+    const translucent = this.abutmentTranslucent;
+    mesh.material.transparent = translucent;
+    mesh.material.opacity = translucent ? ABUTMENT_TRANSLUCENT_OPACITY : 1;
+    mesh.material.depthWrite = !translucent;
+    mesh.material.needsUpdate = true;
+  }
+
+  // --- section through the implant (「支台齒」 step 6) ----------------------------------------
+
+  /**
+   * Cut the result away on one side of `plane` (uploaded frame; what lies on the side its normal
+   * points to stays), or null for no cut: a section through the implant, to see how much
+   * abutment is left around it. Every model is cut, the scans too (SECTION_SLOTS); the margin
+   * line is not. The margin editor still picks on the scan where it is cut away, as it does
+   * through a hidden one. Every material holds the same Plane, so moving it (the implant moved)
+   * needs no call; a mesh made later (a rebuild) gets it too. The cut is not capped: the far
+   * wall's inside shows through it. No emit, as for the arrow below.
+   * @param {THREE.Plane|null} plane
+   */
+  setSection(plane) {
+    if (plane && Editor.renderer) Editor.renderer.localClippingEnabled = true;
+    if (plane === this.section) return;
+    this.section = plane;
+    for (const slot of SECTION_SLOTS) if (this.meshes[slot]) this.applySection(this.meshes[slot]);
+  }
+
+  applySection(mesh) {
+    mesh.material.clippingPlanes = this.section ? [this.section] : null;
+    mesh.material.needsUpdate = true;
   }
 
   // --- insertion direction (「產生支台齒」) -----------------------------------------------

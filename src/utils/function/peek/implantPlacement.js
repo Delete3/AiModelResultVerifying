@@ -225,9 +225,14 @@ const areaCentroid = (ring, axis) => {
  * @param {'tunnel'|'margin'} [options.position] where the platform is across the axis while
  *   the offsets are auto: under the bottom of the soft-tissue tunnel, or under the margin's
  *   centre (its area centroid seen along the axis). The depth comes from the tunnel either way.
- * @returns {{ center: THREE.Vector3, axis: THREE.Vector3, matrix: THREE.Matrix4, record: object }}
+ * @returns {{ center: THREE.Vector3, axis: THREE.Vector3, matrix: THREE.Matrix4, frame: object, record: object }}
  *   center = the implant platform, axis = toward the occlusal side, matrix = library part
- *   frame (platform at the origin, occlusal +Z) to the uploaded frame.
+ *   frame (platform at the origin, occlusal +Z) to the uploaded frame; frame = { base, md, bl },
+ *   the directions the values are measured along, uploaded frame and orthonormal: base = the axis
+ *   the implant stands on (depth is measured down it, the tilts lean away from it), md = mesial
+ *   and bl = buccal across it. Moving the platform by d changes offset_md_mm by d·md,
+ *   offset_bl_mm by d·bl and depth_mm by -d·base; an implant axis a has
+ *   tan(tilt_md) = a·md / a·base and tan(tilt_bl) = a·bl / a·base.
  */
 const placeImplant = (site, params, axisOriginal = null, { axisSource = null, position = 'tunnel' } = {}) => {
   const { back, up, md, bl, tunnel } = site;
@@ -283,6 +288,11 @@ const placeImplant = (site, params, axisOriginal = null, { axisSource = null, po
     center: centerC.clone().applyMatrix3(back),
     axis: axisC.clone().applyMatrix3(back).normalize(),
     matrix: toOriginal.multiply(toCanonical),
+    frame: {
+      base: base.clone().applyMatrix3(back).normalize(),
+      md: mdA.clone().applyMatrix3(back).normalize(),
+      bl: blA.clone().applyMatrix3(back).normalize(),
+    },
     record: {
       depth_mm: depth,
       depth_source: depthSource,

@@ -750,6 +750,62 @@ $muted: #6b7280;
   color: #595959;
 }
 
+// --- 支台齒 step 6: moving the implant (useImplantAdjust.js) ----------------------------------
+.implant-toggles,
+.implant-steps,
+.implant-section {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 4px 0 6px;
+  font-size: 12px;
+  color: #595959;
+}
+
+.implant-pad {
+  display: grid;
+  grid-template-columns: auto auto minmax(64px, 1fr) auto auto;
+  align-items: center;
+  gap: 4px 6px;
+  margin-bottom: 6px;
+
+  .ant-input-number {
+    width: 100%;
+  }
+
+  .ant-btn-link {
+    padding: 0 2px;
+  }
+}
+
+.implant-pad-label {
+  font-size: 12px;
+  color: #595959;
+  white-space: nowrap;
+}
+
+.implant-move {
+  color: #f08c00;
+}
+
+.implant-tilt {
+  color: #d6336c;
+}
+
+.implant-note {
+  margin-top: 4px;
+  color: #d46b08;
+}
+
+.implant-walls {
+  margin: 4px 0 2px;
+
+  .ant-tag {
+    margin-bottom: 4px;
+  }
+}
+
 // --- AI分牙 tab ---------------------------------------------------------------------------
 
 .toothseg-timing {

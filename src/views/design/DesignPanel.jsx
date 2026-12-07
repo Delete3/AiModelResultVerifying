@@ -21,6 +21,7 @@ import PeekLowerSection from '../peek/PeekLowerSection';
 import { DEFAULT_LIBRARY_PART, PEEK_DEFAULTS, pickLibraryPart } from '../peek/peekParams';
 import AbutmentBuilder from '../stump/abutmentBuilder';
 import AbutmentSection from '../stump/AbutmentSection';
+import useImplantAdjust from '../stump/useImplantAdjust';
 import CaseSection from './CaseSection';
 import CrownDocs from './CrownDocs';
 import CrownOptions from './CrownOptions';
@@ -163,6 +164,8 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
   const [abutEnabled, setAbutEnabled] = useState(true);
   const [abutParams, setAbutParams] = useState({ ...PEEK_DEFAULTS });
   const [abutPart, setAbutPart] = useState(null);
+  // The implant is being dragged on screen (step 6): the abutment is rebuilt once it is let go.
+  const [implantDragging, setImplantDragging] = useState(false);
   // 「齒位」 of a crown through the dispatcher: 'one' (step 2's FDI), 'list' (fdiList, one job), 'ai'.
   const [fdiScope, setFdiScope] = useState('one');
   const [fdiList, setFdiList] = useState([]);
@@ -182,7 +185,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
     createBuilder: () => new AbutmentBuilder(),
     draw: drawAbutment,
     clear: clearAbutment,
-    enabled: abutEnabled && product === 'stump',
+    enabled: abutEnabled && product === 'stump' && !implantDragging,
     params: abutParams,
     part: abutPart,
   });
@@ -280,6 +283,18 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
     const centre = ringCentre();
     if (centre && shownAxis) CaseScene.viewAlong(prepJaw, centre, new THREE.Vector3(...shownAxis).normalize());
   };
+
+  // Step 6 of 支台齒: the implant under the custom abutment, on screen and easy to move.
+  const implant = useImplantAdjust({
+    active: Boolean(active) && product === 'stump',
+    hasJob: abutBuild.hasJob,
+    params: abutParams,
+    setParams: setAbutParams,
+    place: abutBuild.place,
+    setDragging: setImplantDragging,
+    prepJaw,
+    viewAxis,
+  });
 
   // What is on screen describes one job; a new case, scan or product puts it away.
   const dropJob = () => {
@@ -928,6 +943,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
       onRebuild={abutBuild.rebuild}
       result={result}
       running={running}
+      implant={implant}
     />}
   </div>;
 };
