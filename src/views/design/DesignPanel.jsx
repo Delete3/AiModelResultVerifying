@@ -164,7 +164,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
   const [abutEnabled, setAbutEnabled] = useState(true);
   const [abutParams, setAbutParams] = useState({ ...PEEK_DEFAULTS });
   const [abutPart, setAbutPart] = useState(null);
-  // The implant is being dragged on screen (step 6): the abutment is rebuilt once it is let go.
+  // The implant is being dragged on screen (step 6): the part is rebuilt once it is let go.
   const [implantDragging, setImplantDragging] = useState(false);
   // 「齒位」 of a crown through the dispatcher: 'one' (step 2's FDI), 'list' (fdiList, one job), 'ai'.
   const [fdiScope, setFdiScope] = useState('one');
@@ -177,7 +177,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
     createBuilder: () => new PeekBuilder(),
     draw: drawPeek,
     clear: clearPeek,
-    enabled: peekEnabled && product === 'peek',
+    enabled: peekEnabled && product === 'peek' && !implantDragging,
     params: peekParams,
     part: peekPart,
   });
@@ -273,10 +273,15 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
     const axis = viewAxis();
     if (axis) setSpec(prev => ({ ...prev, viewAxis: axis }));
   };
-  // The same for the PEEK step's implant axis (only in this browser: no job is sent).
+  // The same for the PEEK step's implant axis (only in this browser: no job is sent): the implant
+  // stands on the view itself, so the tilts go back to 0.
   const capturePeekView = () => {
     const axis = viewAxis();
-    if (axis) setPeekParams(prev => ({ ...prev, axis_mode: 'custom', axis_vector: axis, axis_vector_from: 'view' }));
+    if (axis) {
+      setPeekParams(prev => ({
+        ...prev, axis_mode: 'custom', axis_vector: axis, axis_vector_from: 'view', tilt_md_deg: 0, tilt_bl_deg: 0,
+      }));
+    }
   };
 
   const lookAlong = () => {
@@ -284,16 +289,19 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
     if (centre && shownAxis) CaseScene.viewAlong(prepJaw, centre, new THREE.Vector3(...shownAxis).normalize());
   };
 
-  // Step 6 of 支台齒: the implant under the custom abutment, on screen and easy to move.
+  // Step 6 of 支台齒 and PEEK abut: the implant under the custom abutment or the PEEK crown, on
+  // screen and easy to move. One instance, given the shown product's values (useImplantAdjust).
+  const peekShown = product === 'peek';
   const implant = useImplantAdjust({
-    active: Boolean(active) && product === 'stump',
-    hasJob: abutBuild.hasJob,
-    params: abutParams,
-    setParams: setAbutParams,
-    place: abutBuild.place,
+    active: Boolean(active) && (product === 'stump' || peekShown),
+    hasJob: peekShown ? peekBuild.hasJob : abutBuild.hasJob,
+    params: peekShown ? peekParams : abutParams,
+    setParams: peekShown ? setPeekParams : setAbutParams,
+    place: peekShown ? peekBuild.place : abutBuild.place,
     setDragging: setImplantDragging,
     prepJaw,
     viewAxis,
+    setAxisFromView: peekShown ? capturePeekView : null,
   });
 
   // What is on screen describes one job; a new case, scan or product puts it away.
@@ -926,6 +934,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
       jobAxis={result?.noAbutment?.insertion_axis_original ?? null}
       result={result}
       running={running}
+      implant={implant}
     />}
     {product === 'stump' && <AbutmentSection
       step={6}

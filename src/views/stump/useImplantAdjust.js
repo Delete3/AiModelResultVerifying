@@ -31,22 +31,28 @@ const clampTilts = tilts => {
 };
 
 /**
- * 「支台齒」 step 6: the implant the custom abutment stands on, made easy to move -- drawn on
- * screen (implantView.js) wherever the panel's values put it, as they change (placeImplant alone
- * is instant; the abutment waits for the values to settle), dragged there, set from the camera,
- * and looked at: along its axis, or cut through (a section across the abutment, to see how
- * much is left around the implant and its interface).
+ * Step 6 of 「支台齒」 and of PEEK abut: the implant the custom abutment (or the PEEK crown's lower
+ * part) stands on, made easy to move -- drawn on screen (implantView.js) wherever the panel's
+ * values put it, as they change (placeImplant alone is instant; the part waits for the values to
+ * settle), dragged there, set from the camera, and looked at: along its axis, or cut through (a
+ * section across the part, to see how much is left around the implant and its interface).
+ *
+ * One instance for both products (DesignPanel passes the shown product's values): implantView
+ * and the scene's section are one each, so two instances would clear each other's.
  *
  * @param {object} options
- * @param {boolean} options.active the 支台齒 product on the tab that is shown
- * @param {boolean} options.hasJob a stump to place the implant on
- * @param {object} options.params / setParams the custom abutment's values (peekParams.js)
+ * @param {boolean} options.active 支台齒 or PEEK abut on the tab that is shown
+ * @param {boolean} options.hasJob a stump (a shell) to place the implant on
+ * @param {object} options.params / setParams the part's values (peekParams.js)
  * @param {(params: object) => object|null} options.place useLowerBuild's place
- * @param {(dragging: boolean) => void} options.setDragging the abutment is not rebuilt while true
+ * @param {(dragging: boolean) => void} options.setDragging the part is not rebuilt while true
  * @param {'upper'|'lower'|null} options.prepJaw
  * @param {() => number[]|null} options.viewAxis toward the camera, uploaded frame
+ * @param {(() => void)|null} [options.setAxisFromView] the product's own 「設為目前視角」: PEEK abut
+ *   stands the implant on the view itself (axis_mode 'custom', no tilt, no ±30° limit); without it
+ *   the view becomes tilts from the axis the implant stands on (the stump's insertion axis)
  */
-const useImplantAdjust = ({ active, hasJob, params, setParams, place, setDragging, prepJaw, viewAxis }) => {
+const useImplantAdjust = ({ active, hasJob, params, setParams, place, setDragging, prepJaw, viewAxis, setAxisFromView = null }) => {
   const [showImplant, setShowImplant] = useState(true);
   const [translucent, setTranslucent] = useState(false);
   // 'off', 'md' (the plane through the axis along mesio-distal, seen from buccal) or 'bl' (seen from mesial)
@@ -130,12 +136,18 @@ const useImplantAdjust = ({ active, hasJob, params, setParams, place, setDraggin
   useEffect(() => () => CaseScene.setSection(null), []);
 
   useEffect(() => {
-    CaseScene.setAbutmentTranslucent(active && translucent);
+    CaseScene.setPartTranslucent(active && translucent);
   }, [active, translucent]);
-  useEffect(() => () => CaseScene.setAbutmentTranslucent(false), []);
+  useEffect(() => () => CaseScene.setPartTranslucent(false), []);
 
-  // The implant axis along the camera's view (AIrDesign's insertion operation), as tilts from the insertion axis.
+  // The implant axis along the camera's view (AIrDesign's insertion operation): the product's own
+  // way, or as tilts from the axis the implant stands on.
   const axisFromView = () => {
+    if (setAxisFromView) {
+      setAxisFromView();
+      setNoteFor(null);
+      return;
+    }
     const view = viewAxis();
     if (!view || !live) return;
     const axis = new THREE.Vector3(...view).normalize();

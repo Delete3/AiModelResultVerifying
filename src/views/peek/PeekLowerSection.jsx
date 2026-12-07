@@ -3,6 +3,7 @@ import { Alert, Button, Cascader, Checkbox, InputNumber, Radio, Slider, Tag } fr
 
 import { writeBinaryStl } from '../../utils/loader/meshConvert';
 import { downloadBlob } from '../../utils/tool/useStores';
+import ImplantAdjustBlock from '../stump/ImplantAdjustBlock';
 import { PEEK_DEFAULTS, PEEK_RANGES } from './peekParams';
 
 // Below this the PEEK around the titanium is called thin. A placeholder, like the base.
@@ -18,6 +19,8 @@ const SOURCE_LABEL = { tunnel: '依隧道估計', margin: 'margin 中心', calle
 const AXIS_LABEL = {
   job: 'job 插入方向', occlusal: '咬合方向', view: '目前視角', custom: '指定方向', insertion: '插入方向',
 };
+// The axis the tilts lean from, as the implant controls name it (「植體軸＝…」).
+const BASE_NAME = { ...AXIS_LABEL, view: '設定的視角' };
 
 const fmt = (value, digits = 2) => (value == null ? '—' : Number(value).toFixed(digits));
 const seconds = ms => `${(ms / 1000).toFixed(2)} 秒`;
@@ -45,18 +48,20 @@ const libraryOptions = index => (index?.systems ?? []).map(system => ({
  * occlusal direction or one given here, under the margin's centre or the soft-tissue tunnel
  * (no scan body here), and the titanium base is either a generic placeholder or a part from
  * the implant library when this instance has one. Every change rebuilds it; a change to the
- * implant position re-fits the shell too.
+ * implant position re-fits the shell too. The implant is moved as in 「支台齒」 step 6
+ * (ImplantAdjustBlock.jsx, useImplantAdjust.js): dragged on screen, nudged, set from the view,
+ * and the PEEK crown cut through it.
  *
  * Props: step (its number on the panel), enabled / setEnabled (build it after each job), params / setParams,
  * library / setLibrary (a {system, type, subtype} or null for the generic base),
  * libraryIndex (null when this instance has no library), state (the last build, or null),
  * busy, error, hasShell (a job's shell to build on), onRebuild, onCaptureView (set the axis to
  * the current view), jobAxis (the job's insertion axis, or null), result (the job, for the
- * file names), running (a whole job in flight).
+ * file names), running (a whole job in flight), implant (useImplantAdjust's).
  */
 const PeekLowerSection = ({
   step = 5, enabled, setEnabled, params, setParams, library, setLibrary, libraryIndex, state, busy, error,
-  hasShell, onRebuild, onCaptureView, jobAxis, result, running,
+  hasShell, onRebuild, onCaptureView, jobAxis, result, running, implant,
 }) => {
   const set = (key, value) => setParams(prev => ({ ...prev, [key]: value }));
   const placement = state?.placement;
@@ -88,30 +93,6 @@ const PeekLowerSection = ({
       value={params[key]}
       onChange={value => set(key, value ?? PEEK_DEFAULTS[key])}
       disabled={disabled}
-    />
-  </label>;
-
-  // A value that defaults to auto: a checkbox, and a number that is only used when it is off.
-  // While auto, the field shows what the last result actually used, as a hint.
-  const auto = (key, label, used) => <label key={key}>
-    <span>
-      {label}（mm）
-      <Checkbox
-        className='peek-auto'
-        checked={params[key] == null}
-        onChange={e => set(key, e.target.checked ? null : Number((used ?? 0).toFixed(2)))}
-        disabled={disabled}
-      >自動</Checkbox>
-    </span>
-    <InputNumber
-      size='small'
-      min={PEEK_RANGES[key][0]}
-      max={PEEK_RANGES[key][1]}
-      step={0.1}
-      value={params[key]}
-      placeholder={used != null ? `自動：${fmt(used)}` : '自動'}
-      onChange={value => set(key, value)}
-      disabled={disabled || params[key] == null}
     />
   </label>;
 
@@ -233,7 +214,7 @@ const PeekLowerSection = ({
     </>}
     <p className='panel-note'>
       自動＝job 的插入方向（模型庫支台齒才有），沒有就用咬合方向。指定的方向是上傳口掃的座標，會自動正規化；
-      「設為目前視角」＝從畫面外看進去的方向。只在瀏覽器重建，不重送 job。
+      「設為目前視角」＝從畫面外看進去的方向（傾斜歸零）。只在瀏覽器重建，不重送 job。
     </p>
 
     <div className='peek-group-title'>植體位置</div>
@@ -245,19 +226,23 @@ const PeekLowerSection = ({
         { label: 'margin 中心', value: 'margin' },
         { label: '軟組織隧道估計', value: 'tunnel' },
       ]}
-      style={{ marginBottom: 8 }}
     />
-    <div className='field-row peek-grid'>
-      {auto('depth_mm', '平台深度', placement?.depth_mm)}
-      {auto('offset_md_mm', '近遠心偏移', placement?.offset_md_mm)}
-      {auto('offset_bl_mm', '頰舌偏移', placement?.offset_bl_mm)}
-      {number('tilt_md_deg', '近遠心傾斜', 1, '°')}
-      {number('tilt_bl_deg', '頰舌傾斜', 1, '°')}
-    </div>
-    <p className='panel-note'>
-      深度是植體平台沿植體軸在 margin 中心下方多少，自動＝從口掃的軟組織隧道估計（兩種位置都一樣）。
-      偏移以上面選的位置為起點，近心、頰側為正；傾斜是從植體軸再傾斜。
-    </p>
+
+    <div className='peek-group-title'>調整植體（拖曳、微調、剖面）</div>
+    <ImplantAdjustBlock
+      implant={implant}
+      params={params}
+      setParams={setParams}
+      disabled={disabled}
+      partName='PEEK 牙冠'
+      baseName={BASE_NAME[implant.live?.record.axis_source] ?? '植體軸向'}
+      walls={[wallTag]}
+      busy={busy}
+    >
+      深度是植體平台沿上面選的植體軸向在 margin 中心下方多少，自動＝從口掃的軟組織隧道估計（兩種位置都一樣）。
+      偏移以上面選的位置為起點，近心、頰側為正；傾斜是從上面選的植體軸向再傾斜（±30°），要更斜就用「植體軸設為目前視角」（不受 ±30° 限制）。
+      剖面連口掃一起切，margin 線不切；切面沒有封口，看到的是另一面的內壁。改植體位置要重新對齊外壁，重建多 0.3–1 秒。
+    </ImplantAdjustBlock>
 
     <div className='peek-group-title'>放樣</div>
     <Radio.Group

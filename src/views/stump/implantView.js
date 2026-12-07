@@ -33,10 +33,11 @@ const ringPoints = (radius, y) => Array.from({ length: RING_SAMPLES }, (_, i) =>
 });
 
 /**
- * The implant of 「支台齒」 step 6 on screen, and dragging it there.
+ * The implant of step 6 (「支台齒」 and PEEK abut) on screen, and dragging it there.
  *
- * Drawn in the uploaded frame (the frame the custom abutment is in): the implant's body as a
- * see-through sketch below the platform, its axis from the apex up through the abutment, and two
+ * Drawn in the uploaded frame (the frame the custom abutment and the PEEK crown are in): the
+ * implant's body as a see-through sketch below the platform, its axis from the apex up through the
+ * part, and two
  * handles drawn over everything -- orange at the platform (a ball and a ring) to move the implant,
  * red at the top of the axis to tilt it about the platform. The panel owns the values: a drag only
  * reports the motion (onMove) and the panel turns it into its placement values, which come back

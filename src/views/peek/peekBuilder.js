@@ -67,6 +67,18 @@ class PeekBuilder {
   }
 
   /**
+   * Where `params` put the implant on this job, without building anything: placeImplant alone,
+   * which is instant, so the implant can follow the values on screen while the lower part waits
+   * for them to settle (stump/useImplantAdjust.js).
+   * @returns {ReturnType<typeof placeImplant>|null}
+   */
+  place(params) {
+    if (!this.job) return null;
+    const { axis, source } = chooseAxis(params, this.job.axis);
+    return placeImplant(this.job.site, params, axis, { axisSource: source, position: params.position ?? 'margin' });
+  }
+
+  /**
    * @param {object} params peekParams.js's PEEK_DEFAULTS with the user's changes
    * @param {{ system: string, type: string, subtype: string }|null} library a library part,
    *   or null for the generic base
@@ -76,8 +88,7 @@ class PeekBuilder {
   async build(params, library) {
     const job = this.job;
     if (!job) throw new Error('還沒有外壁');
-    const { axis, source } = chooseAxis(params, job.axis);
-    const implant = placeImplant(job.site, params, axis, { axisSource: source, position: params.position ?? 'margin' });
+    const implant = this.place(params);
     const key = implant.matrix.elements.map(value => value.toFixed(6)).join(',');
     let prepareMs = 0;
     if (job.readyKey !== key) {
