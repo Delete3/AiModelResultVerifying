@@ -102,7 +102,7 @@ class PeekBuilder {
       implant,
       interfaceGeometry: base.interface,
       tibaseGeometry: base.tibase,
-      tissue: { radial_mm: params.radial_mm, bone_avoid_mm: params.bone_avoid_mm, waist_fill: params.waist_fill !== false },
+      tissue: { radial_mm: params.radial_mm, bone_avoid_mm: params.bone_avoid_mm, waist_fill: params.waist_fill !== false, waist_bow: params.waist_bow !== false },
       wallInterfaceGeometry,
       loft: params.loft ?? 'smooth',
     });

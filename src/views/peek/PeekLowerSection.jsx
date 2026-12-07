@@ -277,11 +277,22 @@ const PeekLowerSection = ({
       onChange={e => set('waist_fill', e.target.checked)}
       disabled={disabled || (params.loft ?? 'smooth') !== 'smooth'}
     >
-      外擴時拉直接到外壁（margin 不留腰身）
+      外擴時順接到外壁（margin 不留腰身）
     </Checkbox>
+    <Radio.Group
+      value={params.waist_bow === false ? 'line' : 'bow'}
+      onChange={e => set('waist_bow', e.target.value === 'bow')}
+      disabled={disabled || (params.loft ?? 'smooth') !== 'smooth' || params.waist_fill === false}
+      options={[
+        { label: '弧線（兩端相切）', value: 'bow' },
+        { label: '直線', value: 'line' },
+      ]}
+      style={{ marginTop: 4 }}
+    />
     <p className='panel-note'>
-      只有新版放樣。外擴時，從穿齦段鼓起處拉一直線接到牙冠外壁，margin 附近的外壁跟著往外補，輪廓不再在 margin 凹一圈；
-      margin 那一圈會跟著往外移。不勾＝只有 margin 下方外擴（AIrDesign 的做法）。
+      只有新版放樣。外擴時，從穿齦段鼓起處接到牙冠外壁，margin 附近的外壁跟著往外補，輪廓不再在 margin 凹一圈；margin 那一圈會跟著往外移。
+      弧線＝像一條有彈性的條子，兩端順著鼓起處和外壁，中間往外鼓（比直線多補一些）；直線＝拉直，兩端會有轉角。
+      不勾＝只有 margin 下方外擴（AIrDesign 的做法）。
     </p>
     {slider('bone_avoid_mm', 'Bone avoidance（介面上方直上）', { 0: '0', 2: '2' })}
 
@@ -324,7 +335,7 @@ const PeekLowerSection = ({
         {' · '}介面直徑 {fmt(record.stitched_rim_mm)} mm
         {record.smooth && ` · 下緣離 margin 最多 ${fmt(record.smooth.margin_off_mm)} mm`}
         {record.smooth?.waist_fill_mm > 0
-          && ` · 拉直接外壁：最多補 ${fmt(record.smooth.waist_fill_mm)} mm，補到 margin 上方 ${fmt(record.smooth.waist_fill_top_mm, 1)} mm`}
+          && ` · ${record.smooth.waist_bow_mm > 0 ? '弧線' : '直線'}接外壁：最多補 ${fmt(record.smooth.waist_fill_mm)} mm，補到 margin 上方 ${fmt(record.smooth.waist_fill_top_mm, 1)} mm`}
       </div>
       {shell && <div className='peek-meta'>
         外壁整理：合併 {shell.merged} 點、移除 {shell.dropped + shell.peeled} 面

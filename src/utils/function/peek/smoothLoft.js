@@ -118,6 +118,38 @@ const WAIST_WALL_MM = [0.15, 0.4];
  * and on the shell (little: its vertices go to their nearest points).
  */
 const WAIST_ORDER_SHARE = [0.5, 0.1];
+/**
+ * The fill's bow (QC 12-07: "like an elastic strip"): the bridge is a cubic Hermite with the
+ * profile's own directions at both ends, not a straight line. Its bottom end goes down the bulge
+ * from the bridge until the profile there has turned WAIST_BOW_START_DEG from the line to the
+ * fill's top (at most WAIST_BOW_BELOW_MM of the profile), so the bulge's top rounds into it; its
+ * top end is the fill's top, on the shell. The top's direction is kept within WAIST_BOW_MAX_DEG
+ * of the chord; both only bow out. The end tangents are WAIST_BOW_TENSION x the chord.
+ */
+const WAIST_BOW_START_DEG = 30;
+const WAIST_BOW_BELOW_MM = 0.8;
+const WAIST_BOW_MAX_DEG = 40;
+const WAIST_BOW_TENSION = 1;
+/**
+ * The bow takes over from the straight line's fill with the waist under it (in full from this
+ * depth inside the chord, mm), and stands out of the chord at most WAIST_BOW_PER_OFFSET of the
+ * offset (as much of it again past the line, at most).
+ */
+const WAIST_BOW_DEPTH_MM = 0.4;
+const WAIST_BOW_PER_OFFSET = 0.5;
+const WAIST_BOW_SAMPLES = 48;
+/** The bow may leave the profile below J at most this far outside it (mm); its bottom end goes up by halves this many times to clear it. */
+const WAIST_BOW_CLEAR_MM = 0.02;
+const WAIST_BOW_CLEAR_STEPS = 6;
+/** An end's direction along the profile: between the points this far either side (mm). */
+const WAIST_BOW_DIRECTION_MM = 0.15;
+/**
+ * The bows' tops (where they meet the shell), the shell's direction there and the bows' size are
+ * smoothed round the columns: Gaussian, sigma in columns (about 0.08 mm each along J). The bottom
+ * end is each column's own (the bow must leave the lower part along it), above where the straight
+ * fill's blend into the lower part stops (WAIST_LOWER_SPAN[1]).
+ */
+const WAIST_BOW_SMOOTH_COLUMNS = 6;
 
 /**
  * Angle round the axis (right-handed u -> v -> axis, as AbutmentLoft's createAngleFunction),
@@ -867,6 +899,12 @@ const shellSections = ({ positions, triangles, center, axis, angles, radialAt, c
  * back along the line; WAIST_ORDER_SHARE). Below a corner of the hull where the fill stops, and below the window's top,
  * it blends back over WAIST_TAPER_MM; a small offset moves the points only part of the way
  * (WAIST_FILL_RAMP_MM), so the fill grows from nothing.
+ * With `bow` (the default; QC 12-07: "like an elastic strip") the bridge is a curve instead of
+ * the straight line, so neither end has a corner: from a little way down the bulge, along the
+ * profile there, to the fill's top, along the shell there (WAIST_BOW_*). It stands out of the
+ * straight line by at most half the offset; a shallow waist takes some of the straight fill.
+ * Each column's top, the shell's direction there and the bow's size are smoothed round the
+ * columns first, then the points go straight out from the chord onto the curve.
  * On 23 shells at +0.5 to +3 mm: the waist 0.6 mm -> under 0.05 mm, the profile's dip 81 -> under
  * 5 degrees, no fold; the remaining creases (up to 80 degrees) are the bulge's own top where the
  * emergence is a few tenths of a millimetre tall (without the fill: folds of 136-158 degrees).
@@ -874,7 +912,7 @@ const shellSections = ({ positions, triangles, center, axis, angles, radialAt, c
  * even); displaceShell moves a shell vertex as the two columns either side of it, by angle.
  * @returns {{ displaceShell: (point: THREE.Vector3) => boolean, record: object }}
  */
-const waistFill = ({ upper, lower, radialOffset, sections, angles, center, axis, angleOf, rimHeightAt }) => {
+const waistFill = ({ upper, lower, radialOffset, sections, angles, center, axis, angleOf, rimHeightAt, bow = true }) => {
   const count = angles.length;
   const offset = new THREE.Vector3();
   const radial = new THREE.Vector3();
@@ -894,6 +932,9 @@ const waistFill = ({ upper, lower, radialOffset, sections, angles, center, axis,
   let atMargin = 0;
   let corner = 0;
   let tapered = 0;
+  let bowMost = 0;
+  let bowOutside = 0;
+  const states = new Array(count);
   for (let c = 0; c < count; c++) {
     // bottom to top: the lower part from the interface, the upper part from the margin, the shell
     const hs = [];
@@ -943,6 +984,8 @@ const waistFill = ({ upper, lower, radialOffset, sections, angles, center, axis,
     }
     const dh = new Float64Array(n);
     const dr = new Float64Array(n);
+    let raw = null;
+    let finish = null;
     if (first >= 0) {
       // arc length along the profile, for the blends
       const arc = new Float64Array(n);
@@ -989,14 +1032,18 @@ const waistFill = ({ upper, lower, radialOffset, sections, angles, center, axis,
       const stops = hull.slice(first, reach + 1).sort((x, y) => x - y);
       const from = stops[0];
       const to = stops[stops.length - 1];
-      // each point's share by the edge over it
+      // each point's share by the edge over it (a vertex of the run between two edges: the lesser;
+      // on a straight bridge it stays anyway, under the bow it moves too)
       const weight = new Float64Array(n);
+      let lastWeight = 1;
       for (let k = 0; k + 1 < stops.length; k++) {
         const p0 = placeOnHull.get(stops[k]);
         const p1 = placeOnHull.get(stops[k + 1]);
         let w = 1;
         for (let e = Math.min(p0, p1); e < Math.max(p0, p1); e++) w = Math.min(w, edgeWeight[e]);
         for (let i = stops[k] + 1; i < stops[k + 1]; i++) weight[i] = w;
+        if (k > 0) weight[stops[k]] = Math.min(lastWeight, w);
+        lastWeight = w;
       }
       // where the fill stops at a corner of the hull (it turns there, against its vertices at
       // least 0.2 mm either side; past the window's top it stops for good), the fill blends
@@ -1046,6 +1093,201 @@ const waistFill = ({ upper, lower, radialOffset, sections, angles, center, axis,
         for (let i = from + 1; i < to; i++) place[i] = Math.max(nearest(i), place[i - 1] + gap(i));
         for (let i = to - 1; i > from; i--) place[i] = Math.min(place[i], place[i + 1] - gap(i + 1));
       };
+      // the bow: one cubic Hermite from down the bulge to the run's top, with the profile's
+      // directions at both ends. Its ends and directions are taken here and smoothed round the
+      // columns (a column's top and the shell's direction there are noisy: the shell between two
+      // columns follows both, and would zigzag), then finish lays the points on it
+      if (bow) {
+        // the bow's bottom stays above where the straight line's blend into the lower part has
+        // stopped (WAIST_LOWER_SPAN[1] of it below the margin): the run's bottom can jump
+        // between columns from the bulge to the interface (where that one flares out), and the
+        // bow, laid out without that blend, would jump with it
+        const floor = Math.ceil(last * (1 - WAIST_LOWER_SPAN[1]));
+        const start = Math.max(from, floor);
+        const across = direction(start, to);
+        let s0 = start;
+        while (s0 > floor && arc[start] - arc[s0 - 1] <= WAIST_BOW_BELOW_MM && between(across, direction(s0 - 1, s0)) < WAIST_BOW_START_DEG) s0--;
+        // the point of the profile about d (mm, signed) along it from i
+        const along = (i, d) => {
+          let j = i;
+          if (d > 0) while (j + 1 < n && arc[j] - arc[i] < d) j++;
+          else while (j > 0 && arc[i] - arc[j] < -d) j--;
+          return j;
+        };
+        const angleOfStep = (i, j) => (i === j ? null : Math.atan2(rs[j] - rs[i], hs[j] - hs[i]));
+        const dirS = angleOfStep(along(s0, -WAIST_BOW_DIRECTION_MM), along(s0, WAIST_BOW_DIRECTION_MM));
+        const dirT = to + 1 < n ? angleOfStep(to, along(to, 2 * WAIST_BOW_DIRECTION_MM)) : angleOfStep(along(to, -2 * WAIST_BOW_DIRECTION_MM), to);
+        const chordH = hs[to] - hs[s0];
+        const chordR = rs[to] - rs[s0];
+        const chord = Math.hypot(chordH, chordR);
+        if (chord > 1e-6 && dirS !== null && dirT !== null) {
+          // how far the profile is inside the chord: the bow grows with the waist
+          let depth = 0;
+          for (let i = s0 + 1; i < to; i++) depth = Math.max(depth, (chordR * (hs[i] - hs[s0]) - chordH * (rs[i] - rs[s0])) / chord);
+          raw = { bottom: arc[jIndex] - arc[s0], top: arc[to] - arc[jIndex], dirS, dirT, scale: THREE.MathUtils.smoothstep(depth, 0, WAIST_BOW_DEPTH_MM) };
+          // the profile's point nearest an arc length
+          const atArc = target => {
+            let lo = 0;
+            let hi = n - 1;
+            while (hi - lo > 1) {
+              const mid = (lo + hi) >> 1;
+              if (arc[mid] <= target) lo = mid;
+              else hi = mid;
+            }
+            return target - arc[lo] < arc[hi] - target ? lo : hi;
+          };
+          finish = ({ top: topArc, dirT: tDir, scale }) => {
+            const t0 = THREE.MathUtils.clamp(atArc(arc[jIndex] + topArc), jIndex + 1, n - 1);
+            // down the bulge from the run's bottom until the profile (each step's direction, at its
+            // middle) has turned WAIST_BOW_START_DEG from the line to the (smoothed) top: there,
+            // between samples, the bow leaves the profile along it (a sample's own direction
+            // would jump by the bulge's turn over a step from one column to the next)
+            const across = direction(start, t0);
+            let bottomArc = arc[start] - WAIST_BOW_BELOW_MM;
+            let lastArc = arc[start];
+            let lastTurn = 0;
+            for (let i = start; i > 0; i--) {
+              const middle = (arc[i - 1] + arc[i]) / 2;
+              if (middle < arc[start] - WAIST_BOW_BELOW_MM) break;
+              const turned = between(across, direction(i - 1, i));
+              if (turned >= WAIST_BOW_START_DEG) {
+                const f = turned > lastTurn ? (WAIST_BOW_START_DEG - lastTurn) / (turned - lastTurn) : 0;
+                bottomArc = lastArc + (middle - lastArc) * f;
+                break;
+              }
+              lastArc = middle;
+              lastTurn = turned;
+            }
+            bottomArc = Math.max(bottomArc, arc[floor]);
+            // the profile's point at an arc length (interpolated)
+            const pointAt = target => {
+              let lo = 0;
+              let hi = n - 1;
+              while (hi - lo > 1) {
+                const mid = (lo + hi) >> 1;
+                if (arc[mid] <= target) lo = mid;
+                else hi = mid;
+              }
+              const span = arc[hi] - arc[lo];
+              const t = span > 1e-12 ? THREE.MathUtils.clamp((target - arc[lo]) / span, 0, 1) : 0;
+              return [hs[lo] + (hs[hi] - hs[lo]) * t, rs[lo] + (rs[hi] - rs[lo]) * t, lo];
+            };
+          // the bow from a bottom end (an arc length along the profile) to the top
+          const curveFrom = from_ => {
+            const [hS, rS, b0] = pointAt(from_);
+            const [h1, r1] = pointAt(from_ - WAIST_BOW_DIRECTION_MM);
+            const [h2, r2] = pointAt(from_ + WAIST_BOW_DIRECTION_MM);
+            if (Math.hypot(h2 - h1, r2 - r1) < 1e-9) return null;
+            const sDir = Math.atan2(r2 - r1, h2 - h1);
+            const cH = hs[t0] - hS;
+            const cR = rs[t0] - rS;
+            const length = Math.hypot(cH, cR);
+            if (length < 1e-6) return null;
+            const ch = cH / length;
+            const cr = cR / length;
+            // a direction's angle from the chord, toward the outside (+r) positive
+            const fromChord = angle => Math.atan2(ch * Math.sin(angle) - cr * Math.cos(angle), ch * Math.cos(angle) + cr * Math.sin(angle));
+            const maxBow = THREE.MathUtils.degToRad(WAIST_BOW_MAX_DEG);
+            const angleS = Math.max(0, fromChord(sDir));
+            const angleT = THREE.MathUtils.clamp(fromChord(tDir), -maxBow, 0);
+            const tension = WAIST_BOW_TENSION * length;
+            const m0h = tension * (ch * Math.cos(angleS) - cr * Math.sin(angleS));
+            const m0r = tension * (ch * Math.sin(angleS) + cr * Math.cos(angleS));
+            const m1h = tension * (ch * Math.cos(angleT) - cr * Math.sin(angleT));
+            const m1r = tension * (ch * Math.sin(angleT) + cr * Math.cos(angleT));
+            // the curve as a height over the chord (it is one: each end within WAIST_BOW_MAX_DEG
+            // of it), so that a point goes straight out from the chord onto it, as onto the
+            // straight bridge: its nearest point on a curve can jump, inside its bend
+            const curveX = new Float64Array(WAIST_BOW_SAMPLES + 1);
+            const curveY = new Float64Array(WAIST_BOW_SAMPLES + 1);
+            for (let j = 0; j <= WAIST_BOW_SAMPLES; j++) {
+              const t = j / WAIST_BOW_SAMPLES;
+              const t2 = t * t;
+              const t3 = t2 * t;
+              const h10 = t3 - 2 * t2 + t;
+              const h01 = -2 * t3 + 3 * t2;
+              const h11 = t3 - t2;
+              const qh = h10 * m0h + h01 * cH + h11 * m1h;
+              const qr = h10 * m0r + h01 * cR + h11 * m1r;
+              curveX[j] = ch * qh + cr * qr;
+              curveY[j] = ch * qr - cr * qh;
+              if (j) curveX[j] = Math.max(curveX[j], curveX[j - 1]);
+            }
+            const heightOver = x => {
+              let lo = 0;
+              let hi = WAIST_BOW_SAMPLES;
+              while (hi - lo > 1) {
+                const mid = (lo + hi) >> 1;
+                if (curveX[mid] <= x) lo = mid;
+                else hi = mid;
+              }
+              const span = curveX[hi] - curveX[lo];
+              const t = span > 1e-12 ? THREE.MathUtils.clamp((x - curveX[lo]) / span, 0, 1) : 0;
+              return curveY[lo] + (curveY[hi] - curveY[lo]) * t;
+            };
+            const alongChord = i => THREE.MathUtils.clamp((ch * (hs[i] - hS) + cr * (rs[i] - rS)) / length, 0, 1);
+            // how far the profile is outside the curve: below J (where the bottom end decides it), and anywhere
+            let low = 0;
+            let anywhere = 0;
+            for (let i = b0 + 1; i < t0; i++) {
+              const out = ch * (rs[i] - rS) - cr * (hs[i] - hS) - heightOver(alongChord(i) * length);
+              anywhere = Math.max(anywhere, out);
+              if (i <= jIndex) low = Math.max(low, out);
+            }
+            return { hS, rS, b0, ch, cr, length, curveY, heightOver, alongChord, low, anywhere };
+          };
+          // the bow must not cut into the bulge (a weak one curves less than the bow): its bottom
+          // end goes up toward the run's bottom, by halves, until it clears it
+          let curve = curveFrom(bottomArc);
+          if (curve && curve.low > WAIST_BOW_CLEAR_MM) {
+            let lo = bottomArc;
+            let hi = arc[start];
+            let best = curveFrom(hi) ?? curve;
+            for (let k = 0; k < WAIST_BOW_CLEAR_STEPS; k++) {
+              const mid = (lo + hi) / 2;
+              const trial = curveFrom(mid);
+              if (trial && trial.low <= WAIST_BOW_CLEAR_MM) {
+                hi = mid;
+                best = trial;
+              } else lo = mid;
+            }
+            curve = best;
+          }
+          if (!curve) return;
+          const { hS, rS, b0, ch, cr, length, curveY, heightOver, alongChord } = curve;
+          bowOutside = Math.max(bowOutside, curve.anywhere);
+            place.fill(0);
+            place[t0] = 1;
+            if (b0 < jIndex && jIndex < t0) {
+              place[jIndex] = THREE.MathUtils.clamp(alongChord(jIndex), 0.02, 0.98);
+              keepInOrder(b0, jIndex, length, alongChord);
+              keepInOrder(jIndex, t0, length, alongChord);
+            } else {
+              keepInOrder(b0, t0, length, alongChord);
+            }
+            // a shallow waist, or a bow standing out of the line by more than WAIST_BOW_PER_OFFSET
+            // of the offset, takes some of the straight line's fill instead (shortening the
+            // tangents would turn the bow sharply at its ends, into the bulge); no blend into the
+            // lower part (the bow leaves it along it, and nothing below moves)
+            let standOut = 0;
+            for (let j = 0; j <= WAIST_BOW_SAMPLES; j++) standOut = Math.max(standOut, curveY[j]);
+            const amount = Math.min(scale, standOut > 1e-9 ? (WAIST_BOW_PER_OFFSET * radialOffset) / standOut : 1);
+            bowMost = Math.max(bowMost, standOut * amount);
+            for (let i = 0; i < n; i++) {
+              dh[i] *= 1 - amount;
+              dr[i] *= 1 - amount;
+            }
+            for (let i = b0 + 1; i < t0; i++) {
+              let w = share * amount;
+              if (blendBottom) w *= 1 - blendBottom * (1 - THREE.MathUtils.smoothstep((arc[i] - arc[from]) / WAIST_TAPER_MM, 0, 1));
+              const x = place[i] * length;
+              const y = heightOver(x);
+              dh[i] += (hS + ch * x - cr * y - hs[i]) * w;
+              dr[i] += (rS + cr * x + ch * y - rs[i]) * w;
+            }
+          };
+        }
+      }
       for (let k = 0; k + 1 < stops.length; k++) {
         const a = stops[k];
         const b = stops[k + 1];
@@ -1079,6 +1321,32 @@ const waistFill = ({ upper, lower, radialOffset, sections, angles, center, axis,
       }
     }
 
+    states[c] = { hs, rs, dh, dr, n, jIndex, marginIndex, last, lowerPts, upperPts, raw, finish };
+  }
+
+  // the bows' ends and directions smoothed round the columns (Gaussian over the columns that have
+  // one), then laid out
+  if (bow) {
+    const keys = ['top', 'dirT', 'scale'];
+    const reach = Math.ceil(3 * WAIST_BOW_SMOOTH_COLUMNS);
+    for (let c = 0; c < count; c++) {
+      const { raw: own, finish: lay } = states[c];
+      if (!own || !lay) continue;
+      const sum = Object.fromEntries(keys.map(k => [k, 0]));
+      let total = 0;
+      for (let k = -reach; k <= reach; k++) {
+        const other = states[(((c + k) % count) + count) % count].raw;
+        if (!other) continue;
+        const g = Math.exp(-0.5 * (k / WAIST_BOW_SMOOTH_COLUMNS) ** 2);
+        for (const key of keys) sum[key] += g * other[key];
+        total += g;
+      }
+      lay({ ...own, ...Object.fromEntries(keys.map(k => [k, sum[k] / total])) });
+    }
+  }
+
+  for (let c = 0; c < count; c++) {
+    const { hs, rs, dh, dr, n, jIndex, marginIndex, last, lowerPts, upperPts } = states[c];
     // the lower and upper parts' samples moved, their arc lengths redone
     const move = (pts, k, i) => {
       if (!dh[i] && !dr[i]) return;
@@ -1108,7 +1376,7 @@ const waistFill = ({ upper, lower, radialOffset, sections, angles, center, axis,
       if (amount > 0.02) top = Math.max(top, hs[i] + dh[i] - rimH);
     }
     atMargin = Math.max(atMargin, Math.hypot(dh[marginIndex], dr[marginIndex]));
-  }
+    }
 
   const at = (c, h) => {
     const table = tables[c];
@@ -1168,7 +1436,7 @@ const waistFill = ({ upper, lower, radialOffset, sections, angles, center, axis,
       point.addScaledVector(radial, drAt).addScaledVector(axis, dhAt);
       return true;
     },
-    record: { most_mm: most, top_mm: top, margin_mm: atMargin, corner_deg: corner, tapered },
+    record: { most_mm: most, top_mm: top, margin_mm: atMargin, corner_deg: corner, tapered, bow_mm: bowMost, bow_outside_mm: bowOutside },
   };
 };
 
@@ -1455,6 +1723,7 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
     fill = waistFill({
       upper, lower, radialOffset, sections, angles, center: implantCenter, axis, angleOf,
       rimHeightAt: angle => rimSampler.number(rimHeights, angle),
+      bow: param?.waistBow !== false,
     });
     const shellPoint = new THREE.Vector3();
     for (let i = 0; i < positions.length; i += 3) {
@@ -1587,6 +1856,8 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
       waist_fill_margin_mm: fill ? fill.record.margin_mm : null,
       waist_corner_deg: fill ? fill.record.corner_deg : null,
       waist_tapered: fill ? fill.record.tapered : null,
+      waist_bow_mm: fill ? fill.record.bow_mm : null,
+      waist_bow_outside_mm: fill ? fill.record.bow_outside_mm : null,
       guarded,
       j_edge_mm: [Math.min(...jEdges), Math.max(...jEdges)],
       j_move_mm: jMove,

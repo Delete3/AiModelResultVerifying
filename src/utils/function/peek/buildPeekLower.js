@@ -150,8 +150,9 @@ const preparePeekCrown = ({ crownGeometry, marginPoints, implant }) => {
  * @param {{ center: THREE.Vector3, axis: THREE.Vector3, matrix: THREE.Matrix4 }} options.implant
  * @param {THREE.BufferGeometry} options.interfaceGeometry library coordinates
  * @param {THREE.BufferGeometry|null} options.tibaseGeometry library coordinates, for show
- * @param {{ radial_mm: number, bone_avoid_mm: number, waist_fill?: boolean }} options.tissue
- *   waist_fill false: the smooth loft leaves an outward offset's waist at the margin
+ * @param {{ radial_mm: number, bone_avoid_mm: number, waist_fill?: boolean, waist_bow?: boolean }} options.tissue
+ *   waist_fill false: the smooth loft leaves an outward offset's waist at the margin; waist_bow
+ *   false: it fills it with a straight line, not the bow
  * @param {THREE.BufferGeometry|null} [options.wallInterfaceGeometry] measure the wall
  *   against this interface instead (library coordinates): the cavity a later cut would
  *   make, when the one stitched on is a flat bottom
@@ -173,6 +174,7 @@ const buildPeekLower = ({ prepared, implant, interfaceGeometry, tibaseGeometry, 
   param.tissueOffsets.forEach(offset => { offset.radial = tissue.radial_mm; });
   param.boneAvoid = tissue.bone_avoid_mm;
   param.waistFill = tissue.waist_fill !== false;
+  param.waistBow = tissue.waist_bow !== false;
 
   const input = { prepared, baseGeometry: base, implantAxis: implant.axis, implantCenter: implant.center, param };
   let geometry = null;
