@@ -23,9 +23,12 @@ import { extractBoundaryLoops, toIndexedPositionGeometry, validateOpenShell } fr
  *   3. Each profile is one clamped cubic spline through J, the margin and the interface: it
  *      leaves J along the shell (G1 with it), goes through the drawn margin smoothed along its
  *      length and drawn toward a fair profile (within about 0.32 mm of the drawn margin), and
- *      enters the interface along its wall, with the curvature continuous at the margin -- the
- *      least-bending curve through them. An end direction far off its chord is turned toward
- *      the chord, gradually.
+ *      with bone avoidance enters it along its wall (the collar's), with the curvature
+ *      continuous at the margin -- the least-bending curve through them. An end direction far
+ *      off its chord is turned toward the chord, gradually. Without bone avoidance the end is
+ *      free: the profile meets the interface's rim at whatever slope it comes in with, not
+ *      bending there (a corner with the interface, no concave flare into its wall; QC
+ *      2026-12-08).
  *   4. Rows about ROW_SPACING_MM apart along each profile. Below the margin, the margin's
  *      detail fades toward the interface: the profiles start from a margin smoothed round the
  *      implant axis (radius and height against angle, so the rings do not shrink) more and
@@ -89,6 +92,20 @@ const BASE_SNAP_MM = 0.03;
 /** Bone avoidance rows (mm), as AbutmentLoft. */
 const COLLAR_ROW_MM = 0.1;
 const BONE_AVOID_EPSILON = 1e-3;
+
+/**
+ * The radial offset's share along the lower part (u from the margin): 0 at both ends, 1 at
+ * u = 0.5, level there and at the margin. AbutmentLoft's 16u²(1-u)² also leaves the interface
+ * level -- an outward offset then flares concavely into it. With a free end (no bone
+ * avoidance) an outward offset's lower half is instead 1 - 8/3 (u - 1/2) + (1 - 16(1-u)⁴)/3:
+ * the same value, slope and curvature at the middle, bending less and less down to none at
+ * the interface, which it meets at a slope.
+ */
+/** A free end at most this far off the interface's wall (degrees; see buildSmoothAbutmentGeometry). */
+const FREE_END_MAX_DEG = 75;
+const offsetShare = (u, freeEnd) => (freeEnd && u > 0.5
+  ? 1 - (8 / 3) * (u - 0.5) + (1 - 16 * (1 - u) ** 4) / 3
+  : 16 * u * u * (1 - u) * (1 - u));
 /**
  * The outward offset's waist fill (see waistFill): the shell's section is taken this far above
  * J (mm), its outermost point every WAIST_SECTION_BIN_MM of height. Below WAIST_FILL_MIN_MM of
@@ -1579,6 +1596,13 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
   const bottomAt = angles.map(angle => base.sampler.vector(base.points, angle));
   const bottomTangentAt = angles.map(angle => base.sampler.vector(base.tangents, angle).normalize());
   const raisedAt = bottomAt.map((point, c) => point.clone().addScaledVector(bottomTangentAt[c], -boneAvoid));
+  // Without bone avoidance the profiles' end at the interface is free (no curvature there), not
+  // along its wall: entering along the wall, a profile coming in at a slope turns down (or out)
+  // over its last few tenths of a millimetre, a concave flare -- a slight dent just above the
+  // interface (QC 2026-12-08). With bone avoidance the collar rises along the wall and the
+  // profile still meets the collar's top along it.
+  const freeEnd = boneAvoid === 0;
+  const wallAt = bottomTangentAt.map(direction => direction.clone());
 
   // An end direction far off its chord makes a spline loop or wave -- a margin just above a
   // flat seat: leaving the interface straight up, the profile rises and dips again before the
@@ -1612,7 +1636,10 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
     const chord = to.clone().sub(from);
     const length = Math.max(chord.length(), 1e-3);
     const d0 = chordward(jTangents[c], chord, length, J_CHORD_BLEND).direction.multiplyScalar(length);
-    const d1 = chordward(bottomTangentAt[c], chord, length, BASE_CHORD_BLEND).direction.multiplyScalar(length);
+    // a free end: no curvature at the interface, 6(from - to) + 2 d0 + 4 d1 = 0
+    const d1 = freeEnd
+      ? chord.clone().multiplyScalar(1.5).addScaledVector(d0, -0.5)
+      : chordward(bottomTangentAt[c], chord, length, BASE_CHORD_BLEND).direction.multiplyScalar(length);
     const m = marginAt[c];
     const off = u => hermite(from, d0, to, d1, u, probe).distanceToSquared(m);
     let best = 0;
@@ -1632,9 +1659,11 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
     fairMove = Math.max(fairMove, move);
   }
 
-  // One clamped cubic spline per column through J, the margin and the (raised) interface rim,
+  // One cubic spline per column through J, the margin and the (raised) interface rim,
   // parameterised by chord length: the derivative at the margin that makes the curvature
-  // continuous there.
+  // continuous there. Clamped at both ends, or (a free end) natural at the interface --
+  // m1 + 2 m2 = 3 d1 / h1 -- its end direction set again below from the margin smoothed round
+  // the axis, where the lower part ends.
   const marginDerivative = [];
   const spans = [];
   for (let c = 0; c < columnCount; c++) {
@@ -1643,10 +1672,19 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
     const h0 = Math.max(d0.length(), 1e-3);
     const h1 = Math.max(d1.length(), 1e-3);
     const m0 = towardChord(jTangents[c], d0, h0, J_CHORD_BLEND);
-    const m2 = towardChord(bottomTangentAt[c], d1, h1, BASE_CHORD_BLEND);
-    const m1 =d0.clone().multiplyScalar(3 / (h0 * h0)).addScaledVector(d1, 3 / (h1 * h1))
-      .addScaledVector(m0, -1 / h0).addScaledVector(m2, -1 / h1)
-      .divideScalar(2 * (1 / h0 + 1 / h1));
+    let m1;
+    let m2;
+    if (freeEnd) {
+      m1 = d0.clone().multiplyScalar(3 / (h0 * h0)).addScaledVector(d1, 1.5 / (h1 * h1))
+        .addScaledVector(m0, -1 / h0)
+        .divideScalar(2 / h0 + 1.5 / h1);
+      m2 = d1.clone().multiplyScalar(1.5 / h1).addScaledVector(m1, -0.5);
+    } else {
+      m2 = towardChord(bottomTangentAt[c], d1, h1, BASE_CHORD_BLEND);
+      m1 = d0.clone().multiplyScalar(3 / (h0 * h0)).addScaledVector(d1, 3 / (h1 * h1))
+        .addScaledVector(m0, -1 / h0).addScaledVector(m2, -1 / h1)
+        .divideScalar(2 * (1 / h0 + 1 / h1));
+    }
     jTangents[c] = m0;
     bottomTangentAt[c] = m2;
     marginDerivative.push(m1);
@@ -1671,6 +1709,45 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
     .add(implantCenter).addScaledVector(axis, smoothH[c]));
   const smoothDerivative = angles.map((angle, c) => radialAt(angle).multiplyScalar(smoothParts[c].x)
     .addScaledVector(tangential(angle), smoothParts[c].y).addScaledVector(axis, smoothParts[c].z));
+  // A free end: no curvature at u = 1, where the lower part starts from the smoothed margin
+  // (the blend's weight is level there, so only that cubic counts). Two limits:
+  //   - not outward on the way down: a profile coming out to the rim from a margin inside it
+  //     (an implant well off centre) would leave a thin lip on the interface; it enters straight
+  //     down there instead;
+  //   - at most FREE_END_MAX_DEG off the interface's wall (down the axis on a flat seat): where
+  //     the margin is barely above the seat and the profile leaves it steeply (U-13 with the
+  //     implant tilted 12 degrees), the free end points back up, and an outward offset folds
+  //     the profile there.
+  let freeClamped = 0;
+  let freeTurned = 0;
+  if (freeEnd) {
+    const across = new THREE.Vector3();
+    const side = new THREE.Vector3();
+    const maxOff = THREE.MathUtils.degToRad(FREE_END_MAX_DEG);
+    for (let c = 0; c < columnCount; c++) {
+      const direction = raisedAt[c].clone().sub(smoothMargin[c]).multiplyScalar(1.5 / spans[c][1])
+        .addScaledVector(smoothDerivative[c], -0.5);
+      const outward = direction.dot(radialAt(angles[c], across));
+      if (outward > 0) {
+        direction.addScaledVector(across, -outward);
+        freeClamped++;
+      }
+      const length = direction.length();
+      if (length < 1e-3) {
+        direction.copy(wallAt[c]);
+      } else if (direction.angleTo(wallAt[c]) > maxOff) {
+        side.copy(direction).addScaledVector(wallAt[c], -direction.dot(wallAt[c])).normalize();
+        direction.copy(wallAt[c]).multiplyScalar(Math.cos(maxOff)).addScaledVector(side, Math.sin(maxOff))
+          .multiplyScalar(length);
+        freeTurned++;
+      }
+      bottomTangentAt[c] = direction;
+    }
+  }
+  // The corner left with the interface's wall (degrees; 0 = along it).
+  const baseCorner = freeEnd
+    ? Math.max(...bottomTangentAt.map((direction, c) => THREE.MathUtils.radToDeg(direction.angleTo(wallAt[c]))))
+    : 0;
 
   const upperAt = (c, u, target) => hermite(columnJ[c], jTangents[c].clone().multiplyScalar(spans[c][0]),
     marginAt[c], marginDerivative[c].clone().multiplyScalar(spans[c][0]), u, target);
@@ -1682,7 +1759,7 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
     top.lerpVectors(marginAt[c], smoothMargin[c], w);
     topDerivative.lerpVectors(marginDerivative[c], smoothDerivative[c], w).multiplyScalar(spans[c][1]);
     hermite(top, topDerivative, raisedAt[c], bottomTangentAt[c].clone().multiplyScalar(spans[c][1]), u, target);
-    if (offset) target.addScaledVector(radialAt(angles[c], radial), offset * 16 * u * u * (1 - u) * (1 - u));
+    if (offset) target.addScaledVector(radialAt(angles[c], radial), offset * offsetShare(u, freeEnd && offset > 0));
     return target;
   };
 
@@ -1849,6 +1926,13 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
       j_height_mm: J_HEIGHT_MM,
       margin_off_mm: marginOff,
       margin_fair_mm: fairMove,
+      // 'free' (no bone avoidance): the profiles meet the interface's rim at their own slope, up
+      // to base_corner_deg off its wall; 'wall': along it
+      base_end: freeEnd ? 'free' : 'wall',
+      base_corner_deg: baseCorner,
+      // columns whose free end was turned: not outward, not past FREE_END_MAX_DEG
+      base_free_clamped: freeClamped,
+      base_free_turned: freeTurned,
       // the outward offset's waist fill: the most, how high above the rim it reaches (> 0.02
       // mm), how much at the margin; null without one
       waist_fill_mm: fill ? fill.record.most_mm : null,

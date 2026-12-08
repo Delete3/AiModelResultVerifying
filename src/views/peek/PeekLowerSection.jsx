@@ -280,6 +280,10 @@ const PeekLowerSection = ({
       不勾＝只有 margin 下方外擴（AIrDesign 的做法）。
     </p>
     {slider('bone_avoid_mm', 'Bone avoidance（介面上方直上）', { 0: '0', 2: '2' })}
+    <p className='panel-note'>
+      新版放樣：0＝穿齦段以自己的斜度直接接到介面邊緣，不轉彎去順接介面（介面上方不會凹一圈，接合處有轉角）；
+      大於 0＝介面上方先直上這麼高，穿齦段再順著它接下來。
+    </p>
 
     <div className='button-row'>
       <Button onClick={onRebuild} loading={busy} disabled={!hasShell || disabled}>重新建置</Button>
