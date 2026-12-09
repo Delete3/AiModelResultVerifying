@@ -31,6 +31,7 @@ import MarginSection from './MarginSection';
 import ResultView from './ResultView';
 import ScanAiSection from './ScanAiSection';
 import StumpOptions from './StumpOptions';
+import StumpLiveSection from './StumpLiveSection';
 import StumpRecord from './StumpRecord';
 import targetWith from './targetWith';
 import {
@@ -38,6 +39,7 @@ import {
   specBlockers, stumpOption,
 } from './stumpSpec';
 import useLowerBuild from './useLowerBuild';
+import useStumpLive from './useStumpLive';
 
 const JAW_NAME = { upper: '上顎', lower: '下顎' };
 const TARGET_STORAGE_KEY = 'checkingViewer.pipelineTarget';
@@ -189,6 +191,12 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
     params: abutParams,
     part: abutPart,
   });
+  // 即時調整: the stump built again in this browser (WASM) for other options, and what step 6
+  // needs to follow it -- the job's inputs to the abutment, and the timer that waits for a drag to
+  // settle before the abutment is built again.
+  const stumpLive = useStumpLive();
+  const abutInput = useRef(null);
+  const abutFollow = useRef(null);
 
   useEffect(() => {
     // Which targets this instance can reach. An older server without the endpoint just
@@ -311,6 +319,9 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
   const dropJob = () => {
     peekBuild.drop();
     abutBuild.drop();
+    stumpLive.close();
+    abutInput.current = null;
+    clearTimeout(abutFollow.current);
     CaseScene.clearCrown({ silent: true });
     CaseScene.showResultLayers();
     setResult(null);
@@ -652,14 +663,33 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
         await peekBuild.setJob({ ...buildInput, crownBlob: job.blob, axis: job.noAbutment?.insertion_axis_original ?? null });
       }
       if (forProduct === 'stump' && job.stumpMesh) {
+        abutInput.current = buildInput;
         await abutBuild.setJob({ ...buildInput, stumpBlob: job.stumpMesh, axis: job.stump?.insertion_axis_original });
       }
+      if (forProduct === 'stump' && mode === PIPELINE_MODES.stump) stumpLive.open(job);
       setHealth({ ok: true, text: `${site.label} 正常 · Job ${job.jobId}` });
     } catch (runError) {
       setError(describeFailure(runError, site));
     } finally {
       setRunning(null);
     }
+  };
+
+  // A stump from 即時調整 (or the job's own again) goes on screen in place of the one shown, and
+  // step 6's abutment is built again from it once the values stop changing.
+  const showLiveStump = async (stumpBlob, axis) => {
+    await CaseScene.setStump(stumpBlob, 'stump_live.ply', { solid: true });
+    clearTimeout(abutFollow.current);
+    if (!abutInput.current || !axis) return;
+    const input = abutInput.current;
+    abutFollow.current = setTimeout(async () => {
+      await abutBuild.setJob({ ...input, stumpBlob, axis });
+      if (abutEnabled) abutBuild.rebuild();
+    }, 400);
+  };
+  const onLiveBuilt = build => showLiveStump(build.blob, build.axis);
+  const onLiveRestore = () => {
+    if (result?.stumpMesh) showLiveStump(result.stumpMesh, result.stump?.insertion_axis_original);
   };
 
   const editResultRing = job => {
@@ -917,6 +947,13 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
           onUseSites={fdis => { setFdiScope('list'); setFdiList(fdis); }} />
         : <ResultView running={running} progress={progress} error={error} result={result} onEditRing={editResultRing} />}
       {product === 'stump' && !running && <StumpRecord record={result?.stump ?? null} />}
+      {product === 'stump' && !running && result && <StumpLiveSection
+        result={result}
+        live={stumpLive}
+        anterior={isAnteriorFdi(result.stumpRebuild?.fdi ?? fdi)}
+        onBuilt={onLiveBuilt}
+        onRestore={onLiveRestore}
+      />}
     </section>
 
     {product === 'peek' && <PeekLowerSection

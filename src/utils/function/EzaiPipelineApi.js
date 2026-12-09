@@ -194,7 +194,9 @@ const PIPELINE_TARGETS = {
   //
   // TEMPORARY (2026-11-25): the custom abutment as QC asked, ezai-pipeline main 6db64f4 +
   // feature/abutment-qc on the Chiayi box (ezai2 /pipeline/abutment-qc/, a test container calling
-  // that box's production jaw, margin and crown). `abutmentFinish: true` marks it: gingival_depth_*
+  // that box's production jaw, margin and crown); since 2026-12-09 feature/stump-pyo3 there: the
+  // stump built by the front end's Rust core, and stump_rebuild.json in the archive for 即時調整
+  // (StumpLiveSection.jsx). `abutmentFinish: true` marks it: gingival_depth_*
   // (mode=stump and no_abutment), stump_tip_radius_mm, stump_lingual and lingual_crown_min_mm
   // (mode=stump, library and cutback), and mode=stump's library stump grown to 1.5 mm off the
   // antagonist rather than its natural height. Reached through the '/api/pipeline-rtx5090' proxy,
@@ -206,7 +208,7 @@ const PIPELINE_TARGETS = {
   rtx5090_abutqc: {
     base: '/api/pipeline-rtx5090/abutment-qc',
     label: '5090 · 支台齒 QC 測試',
-    hint: '嘉義 · 測試版：齦下、高度、尖端、前牙舌側',
+    hint: '嘉義 · 測試版：齦下、高度、尖端、前牙舌側；支台齒可即時調整（Rust）',
     remote: true,
     configuredAs: 'rtx5090',
     singleArch: true,
@@ -477,6 +479,11 @@ const readJobArchive = async (archiveData, {
   const stumpCrownFile = mode === PIPELINE_MODES.stump
     ? ['crown.ply', 'cutback_crown.ply'].find(name => manifest.contents?.[name]) : null;
   const stumpCrown = stumpCrownFile ? await extractFromZip(archiveData, stumpCrownFile) : null;
+  // mode=stump from an ezai-pipeline with feature/stump-rebuild (2026-12-09, the 「支台齒 QC 測試」
+  // endpoint): what the browser needs to build the stump again for other options (即時調整,
+  // src/utils/function/stump-wasm/README.md). Only with crown.ply, and none when the stump was sunk.
+  const stumpRebuild = manifest.contents?.['stump_rebuild.json']
+    ? JSON.parse(decoder.decode(await extractFromZip(archiveData, 'stump_rebuild.json'))) : null;
   // The rotation the service put the scans through (p_canonical = R p_original): what the
   // PEEK lower part needs to know which way is occlusal, mesial and buccal.
   const alignment = manifest.contents?.['alignment.json']
@@ -503,6 +510,7 @@ const readJobArchive = async (archiveData, {
     stumpScanName: `scan_with_stump_FDI${fdi}.ply`,
     stumpCrown: stumpCrown ? new Blob([stumpCrown], { type: 'model/ply' }) : null,
     stumpCrownName: `crown_over_stump_FDI${fdi}.ply`,
+    stumpRebuild,
     stump: manifest.stump ?? null,
     rotation: alignment?.rotation_matrix ?? null,
     jobId,

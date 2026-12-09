@@ -1,0 +1,104 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { createStumpEditor } from '../../utils/function/stump-wasm/stump-editor.mjs';
+import { readMeshArrays, writeBinaryPly } from '../../utils/loader/meshConvert';
+
+/**
+ * The stump of a mode=stump job built again in this browser for other options (the 即時調整 block):
+ * the front end's WASM core, the same dist/ airdental gets (src/utils/function/stump-wasm/,
+ * README.md there), on its own Worker. A job can be adjusted when its archive has
+ * stump_rebuild.json (an ezai-pipeline with feature/stump-rebuild, 2026-12-09) and crown.ply.
+ *
+ * Returns { session, last, busy, error, open(job), build(options), forget(), close() }:
+ * - session: null (no job), { status: 'none', why } (this job cannot be adjusted),
+ *   { status: 'opening' }, { status: 'ready', kind, simd, ms } or { status: 'failed', why }
+ * - last: the last build that finished ({positions, index, record, warnings, axis, md, bl, ms,
+ *   options, blob}: blob is the stump as a PLY), or null
+ * - build(options) resolves to that build, or null when a newer one took its place
+ */
+const useStumpLive = () => {
+  const editor = useRef(null);
+  const opened = useRef(0);   // which open() the session belongs to
+  const gen = useRef(0);      // builds older than this are not wanted any more (forget)
+  const pending = useRef(0);  // builds sent and not answered
+  const [session, setSession] = useState(null);
+  const [last, setLast] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  useEffect(() => () => editor.current?.terminate(), []);
+
+  const reset = () => {
+    gen.current += 1;
+    setLast(null);
+    setError(null);
+  };
+
+  /** The job's own stump is back on screen: builds still on their way are dropped. */
+  const forget = useCallback(() => reset(), []);
+
+  const close = useCallback(() => {
+    opened.current += 1;
+    setSession(null);
+    reset();
+    editor.current?.close().catch(() => {});
+  }, []);
+
+  const open = useCallback(async job => {
+    const mine = ++opened.current;
+    reset();
+    if (!job?.stumpRebuild || !job.stumpCrown) {
+      const skipped = job?.stump?.rebuild?.skipped;
+      setSession({
+        status: 'none',
+        why: skipped ? `服務沒有附重算資料：${skipped}`
+          : !job?.stumpCrown ? '結果沒有牙冠外壁（只有支台齒），沒有東西可以依據'
+            : '這台主機的 pipeline 不附重算資料（stump_rebuild.json）：目前只有「5090 · 支台齒 QC 測試」有',
+      });
+      return;
+    }
+    setSession({ status: 'opening' });
+    try {
+      // crown.ply as the service wrote it: its own vertex and face order.
+      const crown = await readMeshArrays(new File([job.stumpCrown], 'crown.ply'));
+      editor.current ??= createStumpEditor();
+      const info = await editor.current.open(job.stumpRebuild, {
+        positions: crown.positions,
+        index: crown.indices instanceof Uint32Array ? crown.indices : Uint32Array.from(crown.indices),
+      });
+      if (mine === opened.current) setSession({ status: 'ready', ...info });
+    } catch (openError) {
+      if (mine === opened.current) setSession({ status: 'failed', why: openError.message });
+    }
+  }, []);
+
+  const build = useCallback(async options => {
+    if (!editor.current) return null;
+    const mine = gen.current;
+    pending.current += 1;
+    setBusy(true);
+    try {
+      const out = await editor.current.build(options);
+      if (mine !== gen.current) return null;
+      const result = {
+        ...out,
+        options,
+        blob: new Blob([writeBinaryPly(out.positions, out.index)], { type: 'model/ply' }),
+      };
+      setLast(result);
+      setError(null);
+      return result;
+    } catch (buildError) {
+      if (buildError.name === 'Superseded' || mine !== gen.current) return null;
+      setError(buildError.message);
+      return null;
+    } finally {
+      pending.current -= 1;
+      if (!pending.current) setBusy(false);
+    }
+  }, []);
+
+  return { session, last, busy, error, open, build, forget, close };
+};
+
+export default useStumpLive;
