@@ -4,6 +4,8 @@ import { Alert, Button, Cascader, Checkbox, InputNumber, Radio, Slider, Tag } fr
 import { writeBinaryStl } from '../../utils/loader/meshConvert';
 import { downloadBlob } from '../../utils/tool/useStores';
 import ImplantAdjustBlock from '../stump/ImplantAdjustBlock';
+import ImplantAxisChoice from '../stump/ImplantAxisChoice';
+import { AXIS_LABEL, BASE_NAME, SOURCE_LABEL } from '../stump/implantLabels';
 import { PEEK_DEFAULTS, PEEK_RANGES } from './peekParams';
 
 // Below this the PEEK around the titanium is called thin. A placeholder, like the base.
@@ -14,13 +16,6 @@ const RIM_MOVE_WARN_MM = 0.5;
 
 // An axis this far from the occlusal direction is unusual for a crown; said, not refused.
 const AXIS_TILT_WARN_DEG = 30;
-
-const SOURCE_LABEL = { tunnel: '依隧道估計', margin: 'margin 中心', caller: '手動', default: '預設值' };
-const AXIS_LABEL = {
-  job: 'job 插入方向', occlusal: '咬合方向', view: '目前視角', custom: '指定方向', insertion: '插入方向',
-};
-// The axis the tilts lean from, as the implant controls name it (「植體軸＝…」).
-const BASE_NAME = { ...AXIS_LABEL, view: '設定的視角' };
 
 const fmt = (value, digits = 2) => (value == null ? '—' : Number(value).toFixed(digits));
 const seconds = ms => `${(ms / 1000).toFixed(2)} 秒`;
@@ -66,22 +61,6 @@ const PeekLowerSection = ({
   const set = (key, value) => setParams(prev => ({ ...prev, [key]: value }));
   const placement = state?.placement;
   const disabled = Boolean(running);
-
-  // 'job' without a job axis falls back to occlusal in the builder; the form says what it does.
-  const axisMode = params.axis_mode === 'job' && !jobAxis ? 'auto' : params.axis_mode ?? 'auto';
-  // Typing starts from the axis the last build stood on, so a small change is a small turn.
-  const chooseAxisMode = mode => setParams(prev => ({
-    ...prev,
-    axis_mode: mode,
-    axis_vector: mode === 'custom' && !prev.axis_vector
-      ? (placement?.axis_original ?? jobAxis ?? [0, 0, 1]).map(v => Number(v.toFixed(4)))
-      : prev.axis_vector,
-  }));
-  const setAxisComponent = (i, value) => setParams(prev => {
-    const vector = [...(prev.axis_vector ?? [0, 0, 1])];
-    vector[i] = value ?? 0;
-    return { ...prev, axis_vector: vector, axis_vector_from: null };
-  });
 
   const number = (key, label, step = 0.1, unit = 'mm') => <label key={key}>
     {label}（{unit}）
@@ -181,51 +160,14 @@ const PeekLowerSection = ({
       </div>
     </>}
 
-    <div className='peek-group-title'>植體軸向</div>
-    <Radio.Group
-      value={axisMode}
-      onChange={e => chooseAxisMode(e.target.value)}
+    <ImplantAxisChoice
+      params={params}
+      setParams={setParams}
+      placement={placement}
+      jobAxis={jobAxis}
+      onCaptureView={onCaptureView}
       disabled={disabled}
-      options={[
-        { label: '自動', value: 'auto' },
-        { label: 'job 插入方向', value: 'job', disabled: !jobAxis },
-        { label: '咬合方向', value: 'occlusal' },
-        { label: '指定 x, y, z', value: 'custom' },
-      ]}
-    />
-    {axisMode === 'custom' && <>
-      <div className='field-row three peek-grid' style={{ marginTop: 8, marginBottom: 6 }}>
-        {['x', 'y', 'z'].map((name, i) => <label key={name}>
-          {name}
-          <InputNumber
-            size='small'
-            min={-1}
-            max={1}
-            step={0.05}
-            value={params.axis_vector?.[i]}
-            onChange={value => setAxisComponent(i, value)}
-            disabled={disabled}
-          />
-        </label>)}
-      </div>
-      <div className='button-row'>
-        <Button size='small' onClick={onCaptureView} disabled={disabled || !onCaptureView}>設為目前視角</Button>
-      </div>
-    </>}
-    <p className='panel-note'>
-      自動＝job 的插入方向（模型庫支台齒才有），沒有就用咬合方向。指定的方向是上傳口掃的座標，會自動正規化；
-      「設為目前視角」＝從畫面外看進去的方向（傾斜歸零）。只在瀏覽器重建，不重送 job。
-    </p>
-
-    <div className='peek-group-title'>植體位置</div>
-    <Radio.Group
-      value={params.position ?? 'margin'}
-      onChange={e => set('position', e.target.value)}
-      disabled={disabled}
-      options={[
-        { label: 'margin 中心', value: 'margin' },
-        { label: '軟組織隧道估計', value: 'tunnel' },
-      ]}
+      autoNote='自動＝支台齒的插入方向（資料庫、cutback 支台齒才有），通用虛擬支台齒沒有，就用咬合方向。'
     />
 
     <div className='peek-group-title'>調整植體（拖曳、微調、剖面）</div>

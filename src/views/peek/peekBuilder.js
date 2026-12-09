@@ -2,22 +2,8 @@ import * as THREE from 'three';
 import { PLYLoader } from 'three/addons/loaders/PLYLoader.js';
 
 import { buildPeekLower, preparePeekCrown } from '../../utils/function/peek/buildPeekLower';
-import { measureSite, placeImplant } from '../../utils/function/peek/implantPlacement';
+import { chooseImplantAxis as chooseAxis, measureSite, placeImplant } from '../../utils/function/peek/implantPlacement';
 import { genericInterface, genericTibase, loadLibraryBase } from '../../utils/function/peek/peekBase';
-
-/**
- * The axis the implant stands on, from the step's choice (peekParams.js axis_mode): the job's
- * insertion axis when asked for (or, in 'auto', when the job has one), the given vector, or
- * the occlusal direction (axis null).
- */
-const chooseAxis = (params, jobAxis) => {
-  const mode = params.axis_mode ?? 'auto';
-  if (mode === 'custom' && params.axis_vector?.length === 3) {
-    return { axis: params.axis_vector, source: params.axis_vector_from === 'view' ? 'view' : 'custom' };
-  }
-  if ((mode === 'auto' || mode === 'job') && jobAxis) return { axis: jobAxis, source: 'job' };
-  return { axis: null, source: 'occlusal' };
-};
 
 /**
  * One job's PEEK lower part, rebuilt as the parameters change. Holds what does not change

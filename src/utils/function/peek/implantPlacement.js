@@ -314,4 +314,21 @@ const placeImplant = (site, params, axisOriginal = null, { axisSource = null, po
   };
 };
 
-export { PLACEMENT_DEFAULTS, PLACEMENT_RANGES, measureSite, placeImplant };
+/**
+ * The axis the implant stands on, from step 6's choice (peekParams.js axis_mode; the PEEK crown and
+ * the custom abutment alike): the job's insertion axis (the stump's) when asked for (or, in
+ * 'auto', when the job has one), the given vector, or the occlusal direction (axis null).
+ * @param {object} params axis_mode, axis_vector, axis_vector_from
+ * @param {THREE.Vector3|number[]|null} jobAxis
+ * @returns {{ axis: THREE.Vector3|number[]|null, source: 'job'|'custom'|'view'|'occlusal' }}
+ */
+const chooseImplantAxis = (params, jobAxis) => {
+  const mode = params.axis_mode ?? 'auto';
+  if (mode === 'custom' && params.axis_vector?.length === 3) {
+    return { axis: params.axis_vector, source: params.axis_vector_from === 'view' ? 'view' : 'custom' };
+  }
+  if ((mode === 'auto' || mode === 'job') && jobAxis) return { axis: jobAxis, source: 'job' };
+  return { axis: null, source: 'occlusal' };
+};
+
+export { PLACEMENT_DEFAULTS, PLACEMENT_RANGES, chooseImplantAxis, measureSite, placeImplant };

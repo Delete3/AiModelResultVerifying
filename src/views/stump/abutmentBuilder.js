@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { PLYLoader } from 'three/addons/loaders/PLYLoader.js';
 
 import { buildPeekLower, preparePeekCrown, thinnestWall } from '../../utils/function/peek/buildPeekLower';
-import { measureSite, placeImplant } from '../../utils/function/peek/implantPlacement';
+import { chooseImplantAxis, measureSite, placeImplant } from '../../utils/function/peek/implantPlacement';
 import { genericInterface, genericTibase, loadLibraryBase } from '../../utils/function/peek/peekBase';
 
 // Ti-base vertices this far above the top of the 2-piece interface are the chimney.
@@ -43,19 +43,21 @@ const chimneyWall = (abutment, interfaceGeometry, tibaseGeometry, implant) => {
  *   upper part   the job's stump (the library stump, or the crown cut back): EZCAD's cap,
  *                taper, fillet and shoulder down to the abutment margin;
  *   emergence    lofted from that margin down to the implant interface (EZCAD's
- *                LoftSur_AbutmentTissue; here airdental's AbutmentLoft.js, as the peek tab's
- *                PEEK lower part), with its overall flare and bone avoidance;
+ *                LoftSur_AbutmentTissue; here smoothLoft.js from the stump's rim, 「新版」, or
+ *                airdental's AbutmentLoft.js, 「AIrDesign 原版」, as the PEEK step's lower part),
+ *                with its overall flare and bone avoidance;
  *   interface    the library part (or a generic placeholder), stitched to the emergence.
  *
- * No scan body: the implant stands on the stump's insertion axis (the one the job was built
- * along -- the camera's, a caller's, or the natural lean), its platform below the margin ring
- * at the depth of the scan's soft-tissue tunnel; every value can be overridden, and the tilts
- * lean the implant away from the insertion axis (an implant not coaxial with the abutment).
+ * No scan body: the implant stands where the PEEK step puts it (peekParams.js axis_mode,
+ * position) -- by default on the stump's insertion axis (the one the job was built along: the
+ * camera's, a caller's, or the natural lean), under the margin's centre, its platform at the
+ * depth of the scan's soft-tissue tunnel; every value can be overridden, and the tilts lean the
+ * implant away from that axis (an implant not coaxial with the abutment).
  *
  * The loft leaves the margin straight down the implant axis: the stump's own surface at its
  * edge is the shoulder (nearly flat), and following it would flare the emergence out past the
  * margin before turning down. The crown shells of the peek tab end on their axial wall and
- * keep AbutmentLoft's own tangent.
+ * keep the shell's own tangent.
  */
 class AbutmentBuilder {
   constructor() {
@@ -101,7 +103,9 @@ class AbutmentBuilder {
    * @returns {ReturnType<typeof placeImplant>|null}
    */
   place(params) {
-    return this.job ? placeImplant(this.job.site, params, this.job.axis) : null;
+    if (!this.job) return null;
+    const { axis, source } = chooseImplantAxis(params, this.job.axis);
+    return placeImplant(this.job.site, params, axis, { axisSource: source, position: params.position ?? 'margin' });
   }
 
   /**
@@ -113,7 +117,7 @@ class AbutmentBuilder {
   async build(params, library) {
     const job = this.job;
     if (!job) throw new Error('還沒有支台齒');
-    const implant = placeImplant(job.site, params, job.axis);
+    const implant = this.place(params);
     const key = implant.matrix.elements.map(value => value.toFixed(6)).join(',');
     let prepareMs = 0;
     if (job.readyKey !== key) {
@@ -139,6 +143,8 @@ class AbutmentBuilder {
       tibaseGeometry: base.tibase,
       tissue: { radial_mm: params.radial_mm, bone_avoid_mm: params.bone_avoid_mm },
       wallInterfaceGeometry,
+      loft: params.loft ?? 'smooth',
+      smoothFrom: 'rim',
     });
     if (generic) {
       base.interface.dispose();

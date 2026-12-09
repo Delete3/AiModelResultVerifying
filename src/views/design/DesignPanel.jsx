@@ -273,16 +273,19 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
     const axis = viewAxis();
     if (axis) setSpec(prev => ({ ...prev, viewAxis: axis }));
   };
-  // The same for the PEEK step's implant axis (only in this browser: no job is sent): the implant
-  // stands on the view itself, so the tilts go back to 0.
-  const capturePeekView = () => {
+  // The same for step 6's implant axis, the PEEK crown's or the custom abutment's (only in this
+  // browser: no job is sent): the implant stands on the view itself, so the tilts go back to 0
+  // and no ±30° limit applies.
+  const captureImplantView = setParams => () => {
     const axis = viewAxis();
     if (axis) {
-      setPeekParams(prev => ({
+      setParams(prev => ({
         ...prev, axis_mode: 'custom', axis_vector: axis, axis_vector_from: 'view', tilt_md_deg: 0, tilt_bl_deg: 0,
       }));
     }
   };
+  const capturePeekView = captureImplantView(setPeekParams);
+  const captureAbutView = captureImplantView(setAbutParams);
 
   const lookAlong = () => {
     const centre = ringCentre();
@@ -301,7 +304,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
     setDragging: setImplantDragging,
     prepJaw,
     viewAxis,
-    setAxisFromView: peekShown ? capturePeekView : null,
+    setAxisFromView: peekShown ? capturePeekView : captureAbutView,
   });
 
   // What is on screen describes one job; a new case, scan or product puts it away.
@@ -635,7 +638,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
       setResult(job);
 
       // The part built in this browser from the job: the PEEK lower part from the shell, the
-      // custom abutment from the stump (standing on the stump's insertion axis).
+      // custom abutment from the stump (the implant by default on the stump's insertion axis).
       const buildInput = {
         marginOriginal: job.marginOriginal,
         // With Gingival Depth the lower part starts from the sunk margin; the implant is still
@@ -950,6 +953,8 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
       error={abutBuild.error}
       hasStump={abutBuild.hasJob}
       onRebuild={abutBuild.rebuild}
+      onCaptureView={captureAbutView}
+      jobAxis={result?.stump?.insertion_axis_original ?? null}
       result={result}
       running={running}
       implant={implant}

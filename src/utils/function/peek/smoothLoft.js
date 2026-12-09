@@ -38,6 +38,14 @@ import { extractBoundaryLoops, toIndexedPositionGeometry, validateOpenShell } fr
  * The tissue controls (radial offset, bone avoidance) act on the part below the margin as in
  * AbutmentLoft; an outward offset's waist at the margin is then filled, up onto the shell
  * (waistFill), unless param.waistFill is false.
+ *
+ * fromRim (the custom abutment, 「支台齒」 step 6): the shell is a stump whose edge is its shoulder,
+ * standing on the margin, so nothing is cut: its rim is J and the margin both, kept where it is
+ * (evened out, not smoothed or drawn toward a fair curve: the crown seats on it). Each profile is
+ * then one cubic from the rim, leaving it down the implant axis (as AbutmentLoft does it on a
+ * stump: along the shoulder it would flare out first), to the interface, the end free or along
+ * the wall as above; the rows, the fading margin and the interface rim as above; no waist fill
+ * (there is no wall above the margin to fill up to).
  */
 
 const TWO_PI = Math.PI * 2;
@@ -51,6 +59,8 @@ const J_MIN_EDGE_MM = 0.035;
 const J_MAX_EDGE_MM = 0.12;
 /** J smoothed along its length (mm): the kinks where it crosses the shell's triangles. */
 const J_SMOOTH_MM = 0.2;
+// A stump's rim (fromRim), smoothed along its length this much (Gaussian sigma).
+const RIM_SMOOTH_MM = 0.1;
 /** The profiles start this far apart along J (mm), at least this many. */
 const COLUMN_SPACING_MM = 0.08;
 const MIN_COLUMNS = 96;
@@ -577,6 +587,23 @@ const cutShell = (crown, heightAbove, level) => {
   const loops = extractBoundaryLoops(geometry);
   geometry.dispose();
   if (loops.length !== 1) return { error: `smooth loft: the cut at J left ${loops.length} open boundaries` };
+  return { positions, triangles, loop: loops[0] };
+};
+
+/**
+ * The prepared shell as it is (a stump: nothing cut), as cutShell gives its part above J: the
+ * arrays and its open boundary, in the order of its triangles' edges.
+ * @returns {{ positions: number[], triangles: number[], loop: number[] } | { error: string }}
+ */
+const wholeShell = crown => {
+  const positions = Array.from(crown.getAttribute('position').array);
+  const triangles = Array.from(crown.index.array);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(triangles);
+  const loops = extractBoundaryLoops(geometry);
+  geometry.dispose();
+  if (loops.length !== 1) return { error: `smooth loft: the stump has ${loops.length} open boundaries` };
   return { positions, triangles, loop: loops[0] };
 };
 
@@ -1466,11 +1493,12 @@ const waistFill = ({ upper, lower, radialOffset, sections, angles, center, axis,
  * @param {{ tissueOffsets: { radial: number, axial: number }[], boneAvoid: number, waistFill?: boolean }} options.param
  *   AbutmentLoft's design parameters (only a uniform radial offset is used here); waistFill
  *   false leaves an outward offset's waist as it is
+ * @param {boolean} [options.fromRim] a stump: loft from its rim itself, no cut (see above)
  * @returns {{ geometry: THREE.BufferGeometry|null, error?: string, record?: object }}
  *   the shell above J plus the lower part, one open boundary: the interface's rim with a
  *   point under every column (conform the interface to it before merging the two).
  */
-const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, implantCenter, param }) => {
+const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, implantCenter, param, fromRim = false }) => {
   const startedAt = performance.now();
   const timings = {};
   const lap = name => {
@@ -1487,7 +1515,7 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
   const rimHeights = smoothByAngle(rimPoints.map(heightOf), rimAngles, 0.15);
   const aboveRim = point => heightOf(point) - rimSampler.number(rimHeights, angleOf(point));
 
-  const cut = cutShell(prepared.crown, aboveRim, J_HEIGHT_MM);
+  const cut = fromRim ? wholeShell(prepared.crown) : cutShell(prepared.crown, aboveRim, J_HEIGHT_MM);
   if (cut.error) return { geometry: null, error: cut.error };
   lap('cut');
   const { positions, triangles } = cut;
@@ -1496,9 +1524,10 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
 
   // J smoothed along its length; the shell's vertices on it move with it. Where that would turn
   // a triangle beside J over (a vertex the cut left just above J), the move there is halved,
-  // down to none.
+  // down to none. A stump's rim only a little (RIM_SMOOTH_MM): it is on the margin already, but
+  // can zigzag by a few hundredths of a millimetre, which laced to the first row folds over.
   const rawJ = loop.map(vertex => new THREE.Vector3(positions[vertex * 3], positions[vertex * 3 + 1], positions[vertex * 3 + 2]));
-  const smoothJ = smoothLoopByArcLength(rawJ, J_SMOOTH_MM);
+  const smoothJ = smoothLoopByArcLength(rawJ, fromRim ? RIM_SMOOTH_MM : J_SMOOTH_MM);
   const onJ = new Map(loop.map((vertex, i) => [vertex, i]));
   const corner = (t, k, target) => target.set(positions[triangles[t + k] * 3], positions[triangles[t + k] * 3 + 1], positions[triangles[t + k] * 3 + 2]);
   const p0 = new THREE.Vector3();
@@ -1570,7 +1599,11 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
   const jSampler = new AngleSampler(jPoints, angleOf);
   const jHeights = smoothByAngle(jPoints.map(heightOf), jRawAngles, 0.15);
   const aboveJ = point => heightOf(point) - jSampler.number(jHeights, angleOf(point));
-  const jTangents = tangentsAtJ(positions, triangles, angleOf, aboveJ, axis, radialAt, angles);
+  // A stump's rim: down the implant axis (its shoulder is nearly flat, and leaving along it the
+  // emergence would flare out past the margin before turning down).
+  const jTangents = fromRim
+    ? angles.map(() => axis.clone().negate())
+    : tangentsAtJ(positions, triangles, angleOf, aboveJ, axis, radialAt, angles);
   lap('tangents');
 
   // The margin the profiles go through: the drawn margin (not the rim fitted to it, which is
@@ -1585,7 +1618,8 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
   const marginFine = resampleLoop(drawn, Math.max(64, Math.round(rimArc[drawn.length] / MARGIN_STEP_MM)), rimArc);
   const margin = smoothTwice(marginFine, MARGIN_SMOOTH_MM);
   const marginSampler = new AngleSampler(margin, angleOf);
-  const marginAt = angles.map(angle => marginSampler.vector(margin, angle));
+  // A stump's rim is the margin the profiles start from.
+  const marginAt = fromRim ? columnJ.map(p => p.clone()) : angles.map(angle => marginSampler.vector(margin, angle));
   lap('margin');
 
   const base = prepareBase(baseGeometry, axis, implantCenter, angleOf);
@@ -1630,7 +1664,8 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
   let fairMove = 0;
   const steps = 48;
   const probe = new THREE.Vector3();
-  for (let c = 0; c < columnCount; c++) {
+  // (A stump's rim is not moved: the crown seats on it.)
+  for (let c = 0; c < (fromRim ? 0 : columnCount); c++) {
     const from = columnJ[c];
     const to = raisedAt[c];
     const chord = to.clone().sub(from);
@@ -1666,7 +1701,22 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
   // the axis, where the lower part ends.
   const marginDerivative = [];
   const spans = [];
-  for (let c = 0; c < columnCount; c++) {
+  // A stump: one cubic per column, from the rim (down the axis, turned toward the chord only when
+  // far off it) to the interface; the end as below. No span above the margin.
+  for (let c = 0; c < (fromRim ? columnCount : 0); c++) {
+    const d1 = raisedAt[c].clone().sub(marginAt[c]);
+    const h1 = Math.max(d1.length(), 1e-3);
+    const m1 = towardChord(jTangents[c], d1, h1, J_CHORD_BLEND);
+    // a free end: no curvature at the interface, 6(from - to) + 2 m1 h + 4 m2 h = 0
+    const m2 = freeEnd
+      ? d1.clone().multiplyScalar(1.5 / h1).addScaledVector(m1, -0.5)
+      : towardChord(bottomTangentAt[c], d1, h1, BASE_CHORD_BLEND);
+    jTangents[c] = m1;
+    bottomTangentAt[c] = m2;
+    marginDerivative.push(m1);
+    spans.push([0, h1]);
+  }
+  for (let c = 0; c < (fromRim ? 0 : columnCount); c++) {
     const d0 = marginAt[c].clone().sub(columnJ[c]);
     const d1 = raisedAt[c].clone().sub(marginAt[c]);
     const h0 = Math.max(d0.length(), 1e-3);
@@ -1788,14 +1838,14 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
     return target.lerpVectors(pts[k - 1], pts[k], t);
   };
   lap('profiles');
-  const upper = sampleRows(upperAt);
+  const upper = fromRim ? null : sampleRows(upperAt);
   const lower = sampleRows(lowerAt);
   lap('sample');
 
   // An outward offset: its waist at the margin filled, up onto the shell (waistFill). The
   // profiles' samples and the shell's vertices move now.
   let fill = null;
-  if (radialOffset > WAIST_FILL_MIN_MM && param?.waistFill !== false) {
+  if (!fromRim && radialOffset > WAIST_FILL_MIN_MM && param?.waistFill !== false) {
     const sections = shellSections({ positions, triangles, center: implantCenter, axis, angles, radialAt, columnJ });
     fill = waistFill({
       upper, lower, radialOffset, sections, angles, center: implantCenter, axis, angleOf,
@@ -1814,7 +1864,7 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
     lap('fill');
   }
   const rowsFor = (lengths, [low, high]) => THREE.MathUtils.clamp(Math.ceil(Math.max(...lengths) / ROW_SPACING_MM), low, high);
-  const upperRows = rowsFor(upper.lengths, UPPER_ROWS);
+  const upperRows = fromRim ? 0 : rowsFor(upper.lengths, UPPER_ROWS);
   const lowerRows = rowsFor(lower.lengths, LOWER_ROWS);
   const collarRows = boneAvoid ? Math.max(1, Math.ceil(boneAvoid / COLLAR_ROW_MM)) : 0;
 
@@ -1921,9 +1971,11 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
     geometry,
     base: conformedBase,
     record: {
+      // 'rim': a stump, lofted from its rim (no cut); 'cut': a crown shell cut at J
+      start: fromRim ? 'rim' : 'cut',
       columns: columnCount,
       rows: upperRows + lowerRows + collarRows,
-      j_height_mm: J_HEIGHT_MM,
+      j_height_mm: fromRim ? 0 : J_HEIGHT_MM,
       margin_off_mm: marginOff,
       margin_fair_mm: fairMove,
       // 'free' (no bone avoidance): the profiles meet the interface's rim at their own slope, up

@@ -14,18 +14,18 @@ const TISSUE_RANGES = {
   bone_avoid_mm: [0, 2],
 };
 
-// The PEEK step's own choices (the custom abutment's step has its stump's axis and AIrDesign's
-// loft, and ignores these): which axis the implant stands on, where its platform sits across
-// it, and which loft builds the lower part.
+// Step 6's choices, the PEEK crown's and the custom abutment's alike: which axis the implant
+// stands on, where its platform sits across it, and which loft builds the lower part.
 const PEEK_CHOICE_DEFAULTS = {
-  // 'auto' = the job's insertion axis (a library stump's), else occlusal; 'occlusal'; 'job';
+  // 'auto' = the job's stump insertion axis (a library, supplied or cutback stump's; every
+  // 支台齒 job has one), else occlusal; 'occlusal'; 'job';
   // 'custom' = axis_vector
   axis_mode: 'auto',
   axis_vector: null, // [x, y, z], the uploaded scans' frame
   axis_vector_from: null, // 'view' when 「設為目前視角」 set it, else typed
   position: 'margin', // under the margin's centre, or 'tunnel' (the soft-tissue tunnel's bottom)
   loft: 'smooth', // smoothLoft.js (新版), or 'airdesign' (AbutmentLoft.js, AIrDesign 原版)
-  // 新版 only: an outward offset (radial_mm > 0) fills the waist it leaves at the margin, from the
+  // 新版 only, the PEEK crown only (a stump has no outer wall above its margin): an outward offset (radial_mm > 0) fills the waist it leaves at the margin, from the
   // bulge up to the crown's outer wall (smoothLoft.js waistFill, QC 2026-12-03); false leaves the
   // waist, as AIrDesign does. waist_bow: the fill is a curve tangent to both (QC 2026-12-07), not
   // a straight line.
