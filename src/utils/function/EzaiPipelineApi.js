@@ -221,7 +221,44 @@ const PIPELINE_TARGETS = {
     abutmentFinish: true,
     cutbackRound: true,
   },
+  // TEMPORARY (2026-12-09): room for the screw channel through a custom abutment, ezai-pipeline
+  // main a0b2592 + feature/screw-channel on the Chiayi box (ezai2 /pipeline/screw-channel/, a test
+  // container calling that box's production jaw, margin and crown; the same proxy and the same
+  // `configuredAs` as the one above). `screwChannel: true` marks it: screw_channel (axis | drilled),
+  // its numbers, and the implant (implant_position, implant_axis) -- see `screwChannel` on
+  // runPipelineJob and ScrewChannelOptions.jsx. The rest is main's, Gingival Depth and the stump's
+  // finishing included (`abutmentFinish`); not the cutback's rounding. Remove it when the endpoint
+  // comes down.
+  rtx5090_screwch: {
+    base: '/api/pipeline-rtx5090/screw-channel',
+    label: '5090 · 螺絲通道測試',
+    hint: '嘉義 · 測試版：客製化支台齒、PEEK abut 讓出螺絲通道',
+    remote: true,
+    configuredAs: 'rtx5090',
+    singleArch: true,
+    formats: TRI_FORMATS,
+    noAbutment: true,
+    contralateral: true,
+    crownModels: ['heygears'],
+    occlusalDetail: true,
+    libraryStump: true,
+    abutmentFinish: true,
+    screwChannel: true,
+  },
 };
+
+/**
+ * screw_channel's numbers (a target flagged `screwChannel`): the field each `screwChannel` key is
+ * sent as. Left out (null), the service's own: radius 1.05, wall 0.4, knife edge 0.4, 25°, pivot 2 mm
+ * (provisional until airdental confirms them).
+ */
+const SCREW_CHANNEL_FIELDS = [
+  ['radiusMm', 'screw_channel_radius_mm'],
+  ['wallMm', 'screw_channel_wall_mm'],
+  ['lipMm', 'screw_channel_lip_mm'],
+  ['maxAngleDeg', 'screw_channel_max_angle_deg'],
+  ['pivotMm', 'screw_channel_pivot_mm'],
+];
 
 /** FDI x1-x3: the teeth the contralateral option is for. */
 const isAnteriorFdi = fdi => [1, 2, 3].includes(Number(fdi) % 10) && [1, 2, 3, 4].includes(Math.floor(Number(fdi) / 10));
@@ -512,6 +549,8 @@ const readJobArchive = async (archiveData, {
     stumpCrownName: `crown_over_stump_FDI${fdi}.ply`,
     stumpRebuild,
     stump: manifest.stump ?? null,
+    // screw_channel=axis or drilled (feature/screw-channel): the manifest's record, else null.
+    screwChannel: manifest.screw_channel ?? null,
     rotation: alignment?.rotation_matrix ?? null,
     jobId,
     mode,
@@ -700,6 +739,16 @@ const appendGingivalDepth = (form, depth) => {
  * `stump.cutbackRoundMm` / `noAbutment.cutbackRoundMm` (0-0.8, the sigma in mm of the blur that
  * rounds the stump's axial line angles; 0 = the stump as before), null for the service's own (0.3
  * on an anterior, 0 elsewhere).
+ *
+ * `screwChannel` (mode=stump or a PEEK abut, a target flagged `screwChannel`; ezai-pipeline
+ * feature/screw-channel, 2026-12-09): { mode: 'axis' | 'drilled', reshape (false: the stump's
+ * outside as built, only measured; mode=stump's library and cutback only), radiusMm, wallMm,
+ * lipMm, maxAngleDeg, pivotMm (each null for the service's own), implantPosition, implantAxis
+ * ([x, y, z] in the scans' frame: the implant's platform centre and its axis; null: the service
+ * estimates the implant, its platform 3 mm under the margin's centre) }. The result's
+ * `screwChannel` is the manifest's record: the channel's axis, the implant used, what was done to
+ * the stump, the cavity measured. With 'drilled' the stump (the PEEK abut's crown.ply) comes with
+ * the hole cut: two open edges, the margin and the cavity's bottom.
  */
 const runPipelineJob = async ({
   upperStl,
@@ -715,6 +764,7 @@ const runPipelineJob = async ({
   crownModel = null,
   occlusalClearanceMm = null,
   occlusalDetail = false,
+  screwChannel = null,
   onStage = () => {},
   pollMs = 500,
   timeoutMs = 15 * 60 * 1000,
@@ -763,6 +813,8 @@ const runPipelineJob = async ({
   if ((stump?.cutbackRoundMm != null || noAbutment?.cutbackRoundMm != null) && !site.cutbackRound) {
     throw new Error(`${site.label} 還沒有 cutback 軸面圓潤`);
   }
+  if (screwChannel && !site.screwChannel) throw new Error(`${site.label} 還沒有螺絲通道`);
+  if (screwChannel && mode !== PIPELINE_MODES.stump && !noAbutment) throw new Error('螺絲通道只給支台齒、PEEK abut');
   // Each scan goes out under its REAL extension, because that is all the service reads the
   // format from: until 2026-09-18 this sent everything as <jaw>.stl, so a PLY uploaded here
   // was parsed as STL and the job died at its first stage.
@@ -846,6 +898,15 @@ const runPipelineJob = async ({
     // The stump alone (outputs=stump, every mode=stump deployment since 2026-11-18); left out,
     // the service returns the stump and the crown's outer wall over it.
     if (stump.outputs) form.append('outputs', stump.outputs);
+  }
+  if (screwChannel) {
+    form.append('screw_channel', screwChannel.mode);
+    if (screwChannel.reshape === false) form.append('screw_channel_reshape', 'false');
+    for (const [key, field] of SCREW_CHANNEL_FIELDS) {
+      if (screwChannel[key] != null) form.append(field, String(screwChannel[key]));
+    }
+    if (screwChannel.implantPosition) form.append('implant_position', screwChannel.implantPosition.join(','));
+    if (screwChannel.implantAxis) form.append('implant_axis', screwChannel.implantAxis.join(','));
   }
   if (allToothFdi.trim() && !ringMode) {
     form.append('all_tooth_numbers', allToothFdi.trim());

@@ -131,6 +131,58 @@ const finishTags = finish => {
   </>;
 };
 
+/** Why the cavity does not hold (manifest screw_channel.result, or a segment's fault). */
+const CHANNEL_FAULT = {
+  thin: '壁太薄',
+  lip: '刀口太長',
+  open: '空腔破出',
+  'no opening': '找不到出口',
+  exit_zone: '出口不在允許區（PEEK：只能咬合面、舌側）',
+};
+
+/**
+ * screw_channel=axis or drilled (feature/screw-channel, the 「5090 · 螺絲通道測試」 endpoint):
+ * manifest screw_channel, as tags. `result` ok: the cavity (radius) has at least the wall all round
+ * but along the opening, where a knife edge up to the allowed length may be.
+ */
+const screwChannelTags = record => {
+  if (!record) return null;
+  const steps = record.steps ?? {};
+  const params = record.params ?? {};
+  if (record.result === 'not_one_surface') {
+    return <Tooltip title='植體軸往上穿過殼不只一次（例如 PEEK abut 的牙冠內外兩層都在），沒做螺絲通道，輸出和沒要時一樣。'>
+      <Tag color='orange'>沒做螺絲通道：殼在植體上方有兩層</Tag>
+    </Tooltip>;
+  }
+  const ok = record.result === 'ok';
+  const drilled = record.drilled;
+  return <>
+    <Tooltip title={`規則：通道半徑 ${params.radius_mm} mm 外至少 ${params.wall_mm} mm 壁厚；出口旁允許 ${params.lip_mm} mm 內的刀口`}>
+      <Tag color={ok ? 'green' : 'red'}>
+        螺絲通道{ok ? '合格' : `不合格：${CHANNEL_FAULT[record.result] ?? record.result}`}
+      </Tag>
+    </Tooltip>
+    <Tag color={record.angle_deg > 0 ? 'purple' : 'default'}>
+      {params.axis_from === 'caller' ? '指定軸' : '建議軸'}：{record.angle_deg > 0 ? `斜 ${Number(record.angle_deg).toFixed(1)}°` : '直的'}（相對植體）
+    </Tag>
+    {record.wall_min_mm != null && <Tag>壁最薄 {mm(record.wall_min_mm)} mm · 刀口 {mm(record.lip_mm ?? 0)} mm</Tag>}
+    {record.exit && <Tooltip title='沿通道、從轉折點量的高度'>
+      <Tag>出口 {mm(record.exit.lowest_mm)}–{mm(record.exit.highest_mm)} mm（長 {mm(record.exit.length_mm)}）</Tag>
+    </Tooltip>}
+    {steps.thicken?.max_move_mm > 0 && <Tag color='cyan'>加厚最多 {mm(steps.thicken.max_move_mm)} mm</Tag>}
+    {steps.flatten?.shortened_mm > 0 && <Tag color='orange'>
+      壓矮 {mm(steps.flatten.shortened_mm)} mm（剩 {mm(steps.flatten.height_mm)} mm）
+    </Tag>}
+    {steps.reverted && <Tag color='red'>改形會翻面或做出倒凹，退回原形</Tag>}
+    <Tag color={record.implant?.source === 'estimated' ? 'orange' : 'purple'}>
+      植體：{record.implant?.source === 'estimated' ? '服務估的' : '指定'}
+    </Tag>
+    {drilled && (drilled.cut
+      ? <Tooltip title='開口兩圈：margin 和空腔底；第 6 步不放樣'><Tag color='magenta'>已開孔</Tag></Tooltip>
+      : <Tag color='red'>沒開孔：{drilled.reason}</Tag>)}
+  </>;
+};
+
 /**
  * Which crown model built the crown, when the job asked for one -- the default needs no tag.
  * The crown service answers a tooth the model does not cover with v3, and says so.
@@ -254,6 +306,7 @@ const ResultView = ({ running, progress, error, result, onEditRing }) => {
             {result.stumpCrown && thicknessTag(result.stump?.fit)}
             {finishTags(result.stump?.finish)}
             {depthTag(result.stump ?? stump)}
+            {screwChannelTags(result.screwChannel)}
             {relief > 0 && <Tag color='gold'>對咬被移開 {relief.toFixed(2)} mm</Tag>}
             {stump && !library && !cutback && <Tag color='green'>虛擬支台齒 {Number(stump.height_mm).toFixed(1)} mm{stump.height_source === 'caller' ? '（手動）' : ''}</Tag>}
             {stump && stump.site_room_mm != null && <Tag color={stump.site_room_mm < 3 ? 'red' : 'default'}>
@@ -299,6 +352,14 @@ const ResultView = ({ running, progress, error, result, onEditRing }) => {
         </Checkbox>}
       </div>}
 
+      {scene.hasChannel && <div className='button-row'>
+        <Tooltip title='紫色：螺絲與通道（從植體平台到轉折點，再沿通道到出口上方）；紅點：出口中心'>
+          <Checkbox checked={scene.visible.channel} onChange={e => CaseScene.setVisible('channel', e.target.checked)}>
+            顯示螺絲通道
+          </Checkbox>
+        </Tooltip>
+      </div>}
+
       {result.warnings.length > 0 && <ul className='warning-list'>
         {result.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
       </ul>}
@@ -322,7 +383,14 @@ const ResultView = ({ running, progress, error, result, onEditRing }) => {
       <Collapse
         size='small'
         className='timing-collapse'
-        items={[{ key: 't', label: '各階段時間', children: <pre className='flow-message'>{timingBlock(result)}</pre> }]}
+        items={[
+          { key: 't', label: '各階段時間', children: <pre className='flow-message'>{timingBlock(result)}</pre> },
+          ...(result.screwChannel ? [{
+            key: 'sc',
+            label: '螺絲通道紀錄（manifest screw_channel）',
+            children: <pre className='flow-message'>{JSON.stringify(result.screwChannel, null, 2)}</pre>,
+          }] : []),
+        ]}
       />
     </>}
   </div>;

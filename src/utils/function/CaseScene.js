@@ -36,6 +36,9 @@ const SECTION_SLOTS = ['upper', 'lower', 'crown', 'stump', 'abutment', 'peek', '
 // The insertion direction arrow, as AIrDesign draws it: green, 10 mm.
 const INSERTION_COLOR = 0x2fb344;
 const INSERTION_LENGTH = 10;
+// The screw channel a job made room for (screw_channel, feature/screw-channel): violet, see-through.
+const CHANNEL_COLOR = 0xae3ec9;
+const CHANNEL_EXIT_COLOR = 0xf03e3e;
 
 const UPPER_FDI = new Set([11, 12, 13, 14, 15, 16, 17, 18, 21, 22, 23, 24, 25, 26, 27, 28]);
 
@@ -59,7 +62,7 @@ class CaseScene {
   constructor() {
     this.meshes = { upper: null, lower: null, crown: null, abutment: null, stump: null, peek: null, tibase: null };
     this.files = { upper: null, lower: null };
-    this.visible = { upper: true, lower: true, crown: true, abutment: true, stump: true, peek: true, tibase: true, reference: true };
+    this.visible = { upper: true, lower: true, crown: true, abutment: true, stump: true, peek: true, tibase: true, reference: true, channel: true };
     // Set while a PEEK crown has hidden the crown and stump it contains; see setPeek.
     this.peekHid = false;
     this.translucent = false;
@@ -69,6 +72,8 @@ class CaseScene {
     this.partTranslucent = false;
     /** @type {Line2|null} */
     this.referenceRing = null;
+    /** @type {THREE.Group|null} the screw channel a job made room for (setScrewChannel) */
+    this.channel = null;
     // Bumped whenever a scan mesh is replaced, so anything holding on to a mesh (the margin
     // editor) can tell a re-upload of the same file name from no change at all.
     this.revision = 0;
@@ -94,6 +99,7 @@ class CaseScene {
       hasPeek: Boolean(this.meshes.peek),
       hasTibase: Boolean(this.meshes.tibase),
       hasReference: Boolean(this.referenceRing),
+      hasChannel: Boolean(this.channel),
       revision: this.revision,
       upperName: this.files.upper?.name ?? null,
       lowerName: this.files.lower?.name ?? null,
@@ -286,6 +292,8 @@ class CaseScene {
       this.visible[key] = true;
       if (this.meshes[key]) this.meshes[key].visible = true;
     }
+    this.visible.channel = true;
+    if (this.channel) this.channel.visible = true;
     this.emit();
   }
 
@@ -293,6 +301,7 @@ class CaseScene {
   // left on screen beside a different job's crown would be describing the wrong result.
   clearCrown({ silent = false } = {}) {
     this.clearStump({ silent: true });
+    this.clearScrewChannel({ silent: true });
     this.clearPeek({ silent: true });
     this.clearCustomAbutment({ silent: true });
     if (!this.meshes.crown) {
@@ -589,6 +598,85 @@ class CaseScene {
     control.update();
   }
 
+  // --- screw channel (screw_channel, feature/screw-channel) ----------------------------------
+
+  /**
+   * The cavity a job made room for, from the manifest's screw_channel record (positions and axes
+   * under `original`, the frame of the uploaded scans, like the stump): the screw along the implant
+   * from its platform (a disc) to the pivot, the channel from the pivot along its own axis to past
+   * its opening, see-through, with the axis drawn as a line and the opening's centre as a red dot.
+   * Not pickable. Goes with the crown (clearCrown), since it describes that job.
+   * @param {object|null} record manifest.screw_channel
+   */
+  setScrewChannel(record) {
+    this.clearScrewChannel({ silent: true });
+    const at = value => (Array.isArray(value?.original) ? new THREE.Vector3(...value.original) : null);
+    const axis = at(record?.axis);
+    const pivot = at(record?.pivot);
+    const platform = at(record?.platform);
+    const implantAxis = at(record?.implant_axis);
+    if (!axis || !pivot || !platform || !implantAxis) {
+      this.emit();
+      return;
+    }
+    axis.normalize();
+    implantAxis.normalize();
+    const radius = Number(record.params?.radius_mm ?? 1.05);
+    // Along the channel from the pivot: to 1.5 mm past the opening's top (or 8 mm without one).
+    const length = Math.max(3, Number(record.exit?.highest_mm ?? 6.5) + 1.5);
+    const surface = new THREE.MeshStandardMaterial({
+      color: CHANNEL_COLOR, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide, roughness: 0.5,
+    });
+    const up = new THREE.Vector3(0, 1, 0);
+    const tube = (from, direction, span) => {
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, span, 48, 1, true), surface);
+      mesh.position.copy(from).addScaledVector(direction, span / 2);
+      mesh.quaternion.setFromUnitVectors(up, direction);
+      return mesh;
+    };
+    const group = new THREE.Group();
+    group.name = 'screw-channel';
+    const screw = pivot.distanceTo(platform);
+    if (screw > 0.05) group.add(tube(platform, implantAxis, screw));
+    group.add(tube(pivot, axis, length));
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(radius * 1.7, 48), new THREE.MeshBasicMaterial({
+      color: CHANNEL_COLOR, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide,
+    }));
+    disc.position.copy(platform);
+    disc.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), implantAxis);
+    group.add(disc);
+    const line = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([platform, pivot, pivot.clone().addScaledVector(axis, length + 2)]),
+      new THREE.LineBasicMaterial({ color: CHANNEL_COLOR, depthTest: false }),
+    );
+    group.add(line);
+    const exit = at(record.exit?.centre);
+    if (exit) {
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 12), new THREE.MeshBasicMaterial({ color: CHANNEL_EXIT_COLOR, depthTest: false }));
+      dot.position.copy(exit);
+      group.add(dot);
+    }
+    group.traverse(child => {
+      child.raycast = () => {};
+      child.renderOrder = 4;
+    });
+    group.visible = this.visible.channel;
+    Editor.scene.add(group);
+    this.channel = group;
+    this.emit();
+  }
+
+  clearScrewChannel({ silent = false } = {}) {
+    if (!this.channel) return;
+    Editor.scene.remove(this.channel);
+    this.channel.traverse(child => {
+      child.geometry?.dispose();
+      child.material?.dispose();
+    });
+    this.channel = null;
+    if (!silent) this.emit();
+  }
+
   // --- reference ring ---------------------------------------------------------------------
 
   /**
@@ -632,7 +720,7 @@ class CaseScene {
 
   // --- display ----------------------------------------------------------------------------
 
-  /** @param {'upper'|'lower'|'crown'|'abutment'|'stump'|'peek'|'tibase'|'reference'} key */
+  /** @param {'upper'|'lower'|'crown'|'abutment'|'stump'|'peek'|'tibase'|'reference'|'channel'} key */
   setVisible(key, visible) {
     this.visible[key] = visible;
     if (key === 'upper' || key === 'lower') this.applyScanLook(key);
@@ -641,6 +729,7 @@ class CaseScene {
     else if (key === 'stump' && this.meshes.stump) this.meshes.stump.visible = visible;
     else if ((key === 'peek' || key === 'tibase') && this.meshes[key]) this.meshes[key].visible = visible;
     else if (key === 'reference' && this.referenceRing) this.referenceRing.visible = visible;
+    else if (key === 'channel' && this.channel) this.channel.visible = visible;
     this.emit();
   }
 

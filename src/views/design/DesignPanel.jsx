@@ -30,6 +30,7 @@ import describeFailure from './describeFailure';
 import MarginSection from './MarginSection';
 import ResultView from './ResultView';
 import ScanAiSection from './ScanAiSection';
+import ScrewChannelOptions, { SCREW_CHANNEL_DEFAULT, screwChannelOption } from './ScrewChannelOptions';
 import StumpOptions from './StumpOptions';
 import StumpLiveSection from './StumpLiveSection';
 import StumpRecord from './StumpRecord';
@@ -148,6 +149,8 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
   // improved and maintained); the generic virtual stump stays a choice.
   const [peekSpec, setPeekSpec] = useState(() => initialSpec('library'));
   const [stumpSpec, setStumpSpec] = useState(() => initialSpec('library'));
+  // The screw channel (a target flagged `screwChannel`, ScrewChannelOptions.jsx): one for 支台齒 and PEEK abut.
+  const [screwChannel, setScrewChannel] = useState(SCREW_CHANNEL_DEFAULT);
   const [target, setTarget] = useState(readStoredTarget);
   const [viewerConfig, setViewerConfig] = useState(null);
   const [health, setHealth] = useState(null);
@@ -230,6 +233,11 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
   const finish = Boolean(site.abutmentFinish);
   // ... and since 2026-12-03 (ezai-pipeline 25e8e30) the cutback's rounding, cutback_round_mm.
   const round = Boolean(site.cutbackRound);
+  // The screw channel (feature/screw-channel, 2026-12-09): 支台齒 and PEEK abut on a target that has it.
+  const channelOffered = Boolean(site.screwChannel) && (product === 'stump' || product === 'peek');
+  // The service reshapes mode=stump's library and cutback stumps only.
+  const channelReshape = product === 'stump' && ['library', 'cutback'].includes(stumpSpec.shape);
+  const channelToSend = channelOffered ? screwChannelOption(screwChannel, { reshapeOffered: channelReshape }) : null;
   // A crown or a PEEK abut takes the AI margin or a custom one; a site with no abutment has no
   // finish line for the margin model to find.
   const marginMode = product === 'crown' ? marginSource : 'custom';
@@ -336,6 +344,8 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
     if (scene.revision === seenRevision.current) return;
     seenRevision.current = scene.revision;
     dropJob();
+    // Step 6's implant, taken for the screw channel, belonged to the old scans.
+    setScrewChannel(prev => (prev.implant ? { ...prev, implant: null } : prev));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- a replaced scan is the only trigger
   }, [scene.revision]);
 
@@ -622,6 +632,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
         crownModel: !predicting && model ? crownModel : null,
         occlusalClearanceMm: predicting ? null : useClearance,
         occlusalDetail: !predicting && useOcclusalDetail,
+        screwChannel: predicting ? null : channelToSend,
         target,
         onStage: setProgress,
       });
@@ -646,7 +657,12 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
       }
       // Gingival Depth: the margin the stump and the crown's rim now stand on, below the gingiva.
       if (job.marginSunkOriginal?.length > 2) CaseScene.setReferenceRing(job.prepJaw, job.marginSunkOriginal);
+      // The screw channel the job made room for, drawn through the stump (or the PEEK abut's shell).
+      if (job.screwChannel?.axis) CaseScene.setScrewChannel(job.screwChannel);
       setResult(job);
+      // screw_channel=drilled: the shell has two open edges (the margin and the cavity's bottom),
+      // and step 6 lofts from a shell with one; it is not built.
+      const drilled = Boolean(job.screwChannel?.drilled?.cut);
 
       // The part built in this browser from the job: the PEEK lower part from the shell, the
       // custom abutment from the stump (the implant by default on the stump's insertion axis).
@@ -659,10 +675,10 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
         fdi: Number(fdi),
         prepPositions: CaseScene.meshes[job.prepJaw].geometry.getAttribute('position').array,
       };
-      if (forProduct === 'peek' && job.blob) {
+      if (forProduct === 'peek' && job.blob && !drilled) {
         await peekBuild.setJob({ ...buildInput, crownBlob: job.blob, axis: job.noAbutment?.insertion_axis_original ?? null });
       }
-      if (forProduct === 'stump' && job.stumpMesh) {
+      if (forProduct === 'stump' && job.stumpMesh && !drilled) {
         abutInput.current = buildInput;
         await abutBuild.setJob({ ...buildInput, stumpBlob: job.stumpMesh, axis: job.stump?.insertion_axis_original });
       }
@@ -887,6 +903,14 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
           {crownOptions('切成支台齒之前，先在資料庫支台齒上生成的那顆牙冠。')}
         </>}
       </>}
+      {channelOffered && <ScrewChannelOptions
+        value={screwChannel}
+        setValue={setScrewChannel}
+        product={product}
+        reshapeOffered={channelReshape}
+        busy={running}
+        implantLive={implant.live}
+      />}
     </section>
 
     <section className='panel-section'>
@@ -920,6 +944,9 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
         {axisSpec && axisSpec.axisMode !== 'natural' && <Tag color='purple'>插入方向：{AXIS_SOURCE[axisSpec.axisMode]}</Tag>}
         {depthToSend && <Tag color='cyan'>齦下 {depthLabel(depthToSend)} mm</Tag>}
         {finish && <Tag color='volcano'>測試版 pipeline</Tag>}
+        {channelToSend && <Tag color='magenta'>
+          螺絲通道：{channelToSend.mode === 'drilled' ? '開孔' : '建議軸'}{channelToSend.implantPosition ? ' · 第 6 步植體' : ''}
+        </Tag>}
         {hasPrep && !manyScope && <Tag color={singleArch ? 'orange' : 'blue'}>{singleArch ? '單顎' : '上下顎'}</Tag>}
         {useContralateral && !manyScope && <Tag color='purple'>參考對側牙</Tag>}
         {(manyScope ? occlusalDetail && site.occlusalDetail : useOcclusalDetail) && <Tag color='cyan'>咬合面細節</Tag>}
