@@ -23,7 +23,7 @@ import { extractBoundaryLoops, toIndexedPositionGeometry, validateOpenShell } fr
  *   3. Each profile is one clamped cubic spline through J, the margin and the interface: it
  *      leaves J along the shell (G1 with it), goes through the drawn margin smoothed along its
  *      length and drawn toward a fair profile (within about 0.32 mm of the drawn margin), and
- *      with bone avoidance enters it along its wall (the collar's), with the curvature
+ *      with bone avoidance enters the collar's top along it (straight up the implant axis), with the curvature
  *      continuous at the margin -- the least-bending curve through them. An end direction far
  *      off its chord is turned toward the chord, gradually. Without bone avoidance the end is
  *      free: the profile meets the interface's rim at whatever slope it comes in with, not
@@ -36,7 +36,9 @@ import { extractBoundaryLoops, toIndexedPositionGeometry, validateOpenShell } fr
  *   5. The interface's rim gets a point under every column (buildPeekLower conforms the
  *      interface to them), so the last row does not fan out either.
  * The tissue controls (radial offset, bone avoidance) act on the part below the margin as in
- * AbutmentLoft; an outward offset's waist at the margin is then filled, up onto the shell
+ * AbutmentLoft, except that the bone avoidance collar rises straight up the implant axis, as its
+ * label says, not along the interface's wall (AbutmentLoft's: a 1-Piece interface's rim slopes
+ * out, 22 degrees on the Straumann RC one, and the collar sloped with it; user 2026-12-10); an outward offset's waist at the margin is then filled, up onto the shell
  * (waistFill), unless param.waistFill is false.
  *
  * fromRim (the custom abutment, 「支台齒」 step 6): the shell is a stump whose edge is its shoulder,
@@ -1628,13 +1630,15 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
   const radialOffset = param?.tissueOffsets?.length
     ? param.tissueOffsets.reduce((sum, offset) => sum + offset.radial, 0) / param.tissueOffsets.length : 0;
   const bottomAt = angles.map(angle => base.sampler.vector(base.points, angle));
-  const bottomTangentAt = angles.map(angle => base.sampler.vector(base.tangents, angle).normalize());
+  // Down into the interface: along its wall at its rim (without bone avoidance, for the free
+  // end's limits), or straight down the implant axis along the bone avoidance collar.
+  const bottomTangentAt = angles.map(angle => (boneAvoid ? axis.clone().negate() : base.sampler.vector(base.tangents, angle).normalize()));
   const raisedAt = bottomAt.map((point, c) => point.clone().addScaledVector(bottomTangentAt[c], -boneAvoid));
   // Without bone avoidance the profiles' end at the interface is free (no curvature there), not
   // along its wall: entering along the wall, a profile coming in at a slope turns down (or out)
   // over its last few tenths of a millimetre, a concave flare -- a slight dent just above the
-  // interface (QC 2026-12-08). With bone avoidance the collar rises along the wall and the
-  // profile still meets the collar's top along it.
+  // interface (QC 2026-12-08). With bone avoidance the collar rises straight up the axis and the
+  // profile meets the collar's top along it.
   const freeEnd = boneAvoid === 0;
   const wallAt = bottomTangentAt.map(direction => direction.clone());
 
@@ -1979,8 +1983,8 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
       margin_off_mm: marginOff,
       margin_fair_mm: fairMove,
       // 'free' (no bone avoidance): the profiles meet the interface's rim at their own slope, up
-      // to base_corner_deg off its wall; 'wall': along it
-      base_end: freeEnd ? 'free' : 'wall',
+      // to base_corner_deg off its wall; 'axis': along the bone avoidance collar, up the axis
+      base_end: freeEnd ? 'free' : 'axis',
       base_corner_deg: baseCorner,
       // columns whose free end was turned: not outward, not past FREE_END_MAX_DEG
       base_free_clamped: freeClamped,
