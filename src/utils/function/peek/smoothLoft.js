@@ -48,6 +48,11 @@ import { extractBoundaryLoops, toIndexedPositionGeometry, validateOpenShell } fr
  * stump: along the shoulder it would flare out first), to the interface, the end free or along
  * the wall as above; the rows, the fading margin and the interface rim as above; no waist fill
  * (there is no wall above the margin to fill up to).
+ *
+ * smoothEmergenceRows: the same profiles as fromRim from a ring of column tops the caller gives
+ * (AIrDesign's custom abutment, which builds its stump, margin plane and screw channel itself),
+ * returned as rows of points for the caller to lace into its own mesh. Both go through
+ * loftColumns, the profiles below the columns' tops.
  */
 
 const TWO_PI = Math.PI * 2;
@@ -1486,146 +1491,63 @@ const waistFill = ({ upper, lower, radialOffset, sections, angles, center, axis,
   };
 };
 
-/**
- * @param {object} options
- * @param {object} options.prepared prepareAbutmentCrown's result (not changed)
- * @param {THREE.BufferGeometry} options.baseGeometry the interface, placed (world)
- * @param {THREE.Vector3} options.implantAxis toward the occlusal side
- * @param {THREE.Vector3} options.implantCenter the platform
- * @param {{ tissueOffsets: { radial: number, axial: number }[], boneAvoid: number, waistFill?: boolean }} options.param
- *   AbutmentLoft's design parameters (only a uniform radial offset is used here); waistFill
- *   false leaves an outward offset's waist as it is
- * @param {boolean} [options.fromRim] a stump: loft from its rim itself, no cut (see above)
- * @returns {{ geometry: THREE.BufferGeometry|null, error?: string, record?: object }}
- *   the shell above J plus the lower part, one open boundary: the interface's rim with a
- *   point under every column (conform the interface to it before merging the two).
- */
-const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, implantCenter, param, fromRim = false }) => {
-  const startedAt = performance.now();
-  const timings = {};
-  const lap = name => {
-    timings[name] = Math.round(performance.now() - startedAt);
-  };
-  const axis = implantAxis.clone().normalize();
-  const { angleOf, radialAt } = createFrame(implantCenter, axis);
-  const heightOf = point => point.clone().sub(implantCenter).dot(axis);
+/** The step from one angle to the next, the short way round (-pi..pi). */
+const signedStep = (from, to) => {
+  let step = to - from;
+  if (step > Math.PI) step -= TWO_PI;
+  if (step < -Math.PI) step += TWO_PI;
+  return step;
+};
 
-  // The rim (= the margin, fitted) and its height round the axis, smoothed: J is a level above it.
-  const rimPoints = prepared.topPoints;
-  const rimSampler = new AngleSampler(rimPoints, angleOf);
-  const rimAngles = rimPoints.map(angleOf);
-  const rimHeights = smoothByAngle(rimPoints.map(heightOf), rimAngles, 0.15);
-  const aboveRim = point => heightOf(point) - rimSampler.number(rimHeights, angleOf(point));
-
-  const cut = fromRim ? wholeShell(prepared.crown) : cutShell(prepared.crown, aboveRim, J_HEIGHT_MM);
-  if (cut.error) return { geometry: null, error: cut.error };
-  lap('cut');
-  const { positions, triangles } = cut;
-  const loop = evenOutLoop(positions, triangles, cut.loop);
-  lap('even');
-
-  // J smoothed along its length; the shell's vertices on it move with it. Where that would turn
-  // a triangle beside J over (a vertex the cut left just above J), the move there is halved,
-  // down to none. A stump's rim only a little (RIM_SMOOTH_MM): it is on the margin already, but
-  // can zigzag by a few hundredths of a millimetre, which laced to the first row folds over.
-  const rawJ = loop.map(vertex => new THREE.Vector3(positions[vertex * 3], positions[vertex * 3 + 1], positions[vertex * 3 + 2]));
-  const smoothJ = smoothLoopByArcLength(rawJ, fromRim ? RIM_SMOOTH_MM : J_SMOOTH_MM);
-  const onJ = new Map(loop.map((vertex, i) => [vertex, i]));
-  const corner = (t, k, target) => target.set(positions[triangles[t + k] * 3], positions[triangles[t + k] * 3 + 1], positions[triangles[t + k] * 3 + 2]);
-  const p0 = new THREE.Vector3();
-  const p1 = new THREE.Vector3();
-  const p2 = new THREE.Vector3();
-  const faceNormal = t => {
-    corner(t, 0, p0);
-    corner(t, 1, p1).sub(p0);
-    corner(t, 2, p2).sub(p0);
-    return new THREE.Vector3().crossVectors(p1, p2);
-  };
-  const besideJ = [];
-  for (let t = 0; t < triangles.length; t += 3) {
-    if (onJ.has(triangles[t]) || onJ.has(triangles[t + 1]) || onJ.has(triangles[t + 2])) besideJ.push({ t, normal: faceNormal(t).normalize() });
-  }
-  const share = new Float64Array(loop.length).fill(1);
-  const jPoints = rawJ.map(p => p.clone());
-  let held = 0;
-  for (let pass = 0; pass <= 5; pass++) {
-    loop.forEach((vertex, i) => {
-      jPoints[i].lerpVectors(rawJ[i], smoothJ[i], share[i]);
-      positions[vertex * 3] = jPoints[i].x;
-      positions[vertex * 3 + 1] = jPoints[i].y;
-      positions[vertex * 3 + 2] = jPoints[i].z;
-    });
-    if (pass === 5) break;
-    let turned = false;
-    for (const { t, normal } of besideJ) {
-      const now = faceNormal(t);
-      if (now.dot(normal) > 0.5 * now.length()) continue;
-      turned = true;
-      for (let k = 0; k < 3; k++) {
-        const i = onJ.get(triangles[t + k]);
-        if (i === undefined) continue;
-        if (share[i] === 1) held++;
-        share[i] = pass === 4 ? 0 : share[i] * 0.5;
-      }
+// Rows at even arc length along each profile (the profile's top is a row).
+const PROFILE_SAMPLES = 48;
+/** Each column's profile sampled finely, with its arc length. */
+const sampleRows = (evaluate, columnCount) => {
+  const fine = PROFILE_SAMPLES;
+  const out = [];
+  const lengths = [];
+  for (let c = 0; c < columnCount; c++) {
+    const pts = [];
+    const arc = [0];
+    for (let k = 0; k <= fine * 2; k++) {
+      pts.push(evaluate(c, k / (fine * 2), new THREE.Vector3()));
+      if (k) arc.push(arc[k - 1] + pts[k].distanceTo(pts[k - 1]));
     }
-    if (!turned) break;
+    lengths.push(arc[arc.length - 1]);
+    out.push({ pts, arc });
   }
-  const jEdges = jPoints.map((p, i) => p.distanceTo(jPoints[(i + 1) % jPoints.length]));
-  const jMove = Math.max(...jPoints.map((p, i) => p.distanceTo(rawJ[i])));
+  return { profiles: out, lengths };
+};
+/** The point `fraction` of the way along a sampled profile. */
+const pick = ({ pts, arc }, fraction, target) => {
+  const s = fraction * arc[arc.length - 1];
+  let k = 1;
+  while (k < arc.length - 1 && arc[k] < s) k++;
+  const t = arc[k] > arc[k - 1] ? (s - arc[k - 1]) / (arc[k] - arc[k - 1]) : 0;
+  return target.lerpVectors(pts[k - 1], pts[k], t);
+};
+/** How many rows: one every ROW_SPACING_MM along the longest profile, within [low, high]. */
+const rowsFor = (lengths, [low, high]) => THREE.MathUtils.clamp(Math.ceil(Math.max(...lengths) / ROW_SPACING_MM), low, high);
 
-  // The loop must run counterclockwise round the axis (the shell's faces outward): the lower
-  // part's last ring then runs the way orientBaseForStitching turned the interface.
-  const signedStep = (from, to) => {
-    let step = to - from;
-    if (step > Math.PI) step -= TWO_PI;
-    if (step < -Math.PI) step += TWO_PI;
-    return step;
-  };
-  const jRawAngles = jPoints.map(angleOf);
-  let turn = 0;
-  for (let i = 0; i < jPoints.length; i++) turn += signedStep(jRawAngles[i], jRawAngles[(i + 1) % jPoints.length]);
-  if (turn < Math.PI) return { geometry: null, error: 'smooth loft: J does not run round the implant' };
-
-  // The columns, one profile each: evenly along J from its first point. Not J's own points:
-  // they are as uneven as the shell's triangles were, and two columns 0.03 mm apart turn a few
-  // micrometres of difference between them into a fold that shows.
-  const jArc = loopArc(jPoints);
-  const jLength = jArc[jPoints.length];
-  const columnCount = Math.max(MIN_COLUMNS, Math.round(jLength / COLUMN_SPACING_MM));
-  const columnJ = resampleLoop(jPoints, columnCount, jArc);
-  const columnRaw = columnJ.map(angleOf);
-  const angles = monotoneAngles(columnRaw);
-  let backtracks = 0;
-  for (let c = 0; c < columnCount; c++) if (signedStep(columnRaw[c], columnRaw[(c + 1) % columnCount]) <= 0) backtracks++;
-
-  const jSampler = new AngleSampler(jPoints, angleOf);
-  const jHeights = smoothByAngle(jPoints.map(heightOf), jRawAngles, 0.15);
-  const aboveJ = point => heightOf(point) - jSampler.number(jHeights, angleOf(point));
-  // A stump's rim: down the implant axis (its shoulder is nearly flat, and leaving along it the
-  // emergence would flare out past the margin before turning down).
-  const jTangents = fromRim
-    ? angles.map(() => axis.clone().negate())
-    : tangentsAtJ(positions, triangles, angleOf, aboveJ, axis, radialAt, angles);
-  lap('tangents');
-
-  // The margin the profiles go through: the drawn margin (not the rim fitted to it, which is
-  // smoothed already: twice smoothed, the corners are cut twice), resampled finely and smoothed
-  // along it.
-  const drawn = (() => {
-    const points = prepared.marginPoints?.length >= 3 ? prepared.marginPoints : rimPoints;
-    const open = points.length > 1 && points[0].distanceTo(points[points.length - 1]) < 1e-6 ? points.slice(0, -1) : points;
-    return open.filter((p, i) => i === 0 || p.distanceTo(open[i - 1]) > 1e-6);
-  })();
-  const rimArc = loopArc(drawn);
-  const marginFine = resampleLoop(drawn, Math.max(64, Math.round(rimArc[drawn.length] / MARGIN_STEP_MM)), rimArc);
-  const margin = smoothTwice(marginFine, MARGIN_SMOOTH_MM);
-  const marginSampler = new AngleSampler(margin, angleOf);
-  // A stump's rim is the margin the profiles start from.
-  const marginAt = fromRim ? columnJ.map(p => p.clone()) : angles.map(angle => marginSampler.vector(margin, angle));
-  lap('margin');
-
-  const base = prepareBase(baseGeometry, axis, implantCenter, angleOf);
-  if (base.error) return { geometry: null, error: base.error };
+/**
+ * The profiles from the columns' tops down to the interface, the part buildSmoothAbutmentGeometry
+ * and smoothEmergenceRows share: the bone avoidance collar, the margin points moved toward a fair
+ * profile (a crown shell cut at J only), one cubic per column through the margin, the end at the
+ * interface (free without bone avoidance, else up the collar), and the uniform radial offset.
+ * jTangents and marginAt are changed in place (each column's derivative at its top, its margin).
+ * @param {object} options
+ * @param {THREE.Vector3[]} options.columnJ each column's top: J (the cut) or a stump's rim
+ * @param {number[]} options.angles each column's angle round the axis, increasing
+ * @param {THREE.Vector3[]} options.jTangents the direction down from each top
+ * @param {THREE.Vector3[]} options.marginAt each column's margin (the top itself on a stump's rim)
+ * @param {boolean} options.fromRim no span above the margin (see buildSmoothAbutmentGeometry)
+ * @param {{ points: THREE.Vector3[], tangents: THREE.Vector3[], sampler: AngleSampler }} options.base
+ *   the interface's rim and the direction down into it (prepareBase)
+ * @returns {object} what the meshes are built from: lowerAt(c, u, target) is the profile below the
+ *   margin (u 0 at the margin, 1 at the collar's top or the rim), upperAt the one above it
+ */
+const loftColumns = ({ columnJ, angles, jTangents, marginAt, fromRim, axis, implantCenter, radialAt, base, param }) => {
+  const columnCount = columnJ.length;
   const boneAvoid = param?.boneAvoid > BONE_AVOID_EPSILON ? param.boneAvoid : 0;
   const radialOffset = param?.tissueOffsets?.length
     ? param.tissueOffsets.reduce((sum, offset) => sum + offset.radial, 0) / param.tissueOffsets.length : 0;
@@ -1816,34 +1738,231 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
     if (offset) target.addScaledVector(radialAt(angles[c], radial), offset * offsetShare(u, freeEnd && offset > 0));
     return target;
   };
+  return {
+    boneAvoid, radialOffset, bottomAt, raisedAt, freeEnd, upperAt, lowerAt, guarded, fairMove, freeClamped, freeTurned, baseCorner,
+  };
+};
 
-  // Rows at even arc length along each profile; the margin is a row.
-  const fine = 48;
-  const sampleRows = evaluate => {
-    const out = [];
-    const lengths = [];
-    for (let c = 0; c < columnCount; c++) {
-      const pts = [];
-      const arc = [0];
-      for (let k = 0; k <= fine * 2; k++) {
-        pts.push(evaluate(c, k / (fine * 2), new THREE.Vector3()));
-        if (k) arc.push(arc[k - 1] + pts[k].distanceTo(pts[k - 1]));
+/**
+ * The emergence alone, for a caller that builds the rest of its mesh itself (AIrDesign's custom
+ * abutment: its own stump or core, the margin plane below the margin, the screw channel): rows of
+ * points from a ring of column tops down to an interface's rim, as buildSmoothAbutmentGeometry's
+ * fromRim profiles -- each column leaves its top down the implant axis (turned toward the chord
+ * only when far off it), one cubic to the interface, its end there free without bone avoidance
+ * (no curvature: no dent above the interface), else up the bone avoidance collar along the axis;
+ * a uniform radial offset (the tissue controls' mean) bulges the middle. No waist fill (nothing
+ * above the tops to fill up to).
+ * The caller laces its top ring to rows[0], the rows one to the next (they share the columns),
+ * and the last row to the interface's rim by angle.
+ * @param {object} options
+ * @param {THREE.Vector3[]} options.columnTops each column's top, in order round the axis (either
+ *   way round); not changed
+ * @param {{ points: THREE.Vector3[], tangents: THREE.Vector3[] }} options.base the interface's rim
+ *   and, at each of its points, the direction down into the interface (AbutmentLoft's
+ *   prepareAbutmentBase: bottomPoints, bottomTangents)
+ * @param {THREE.Vector3} options.implantAxis toward the occlusal side
+ * @param {THREE.Vector3} options.implantCenter the platform
+ * @param {{ tissueOffsets?: { radial: number }[], boneAvoid?: number }} options.param
+ * @returns {{ rows: THREE.Vector3[][], record: object } | { error: string }} rows below the tops
+ *   (not them) down to just above the rim (not it), each in columnTops' order
+ */
+const smoothEmergenceRows = ({ columnTops, base: rim, implantAxis, implantCenter, param }) => {
+  const startedAt = performance.now();
+  const count = columnTops?.length ?? 0;
+  if (count < 3) return { error: 'smooth emergence: too few columns' };
+  if (!rim?.points?.length || rim.points.length !== rim.tangents?.length) return { error: 'smooth emergence: no interface rim' };
+  const axis = implantAxis.clone().normalize();
+  const { angleOf, radialAt } = createFrame(implantCenter, axis);
+  const raw = columnTops.map(angleOf);
+  let turn = 0;
+  for (let c = 0; c < count; c++) turn += signedStep(raw[c], raw[(c + 1) % count]);
+  if (Math.abs(turn) < Math.PI) return { error: 'smooth emergence: the columns do not run round the implant' };
+  // counterclockwise round the axis, as the profiles are built
+  const reversed = turn < 0;
+  const columnJ = (reversed ? [...columnTops].reverse() : columnTops).map(p => p.clone());
+  const angles = monotoneAngles(columnJ.map(angleOf));
+  const sampler = new AngleSampler(rim.points, angleOf);
+  if (sampler.span < Math.PI) return { error: 'smooth emergence: the interface does not surround the implant' };
+
+  const loft = loftColumns({
+    columnJ,
+    angles,
+    jTangents: angles.map(() => axis.clone().negate()),
+    marginAt: columnJ.map(p => p.clone()),
+    fromRim: true,
+    axis,
+    implantCenter,
+    radialAt,
+    base: { points: rim.points, tangents: rim.tangents, sampler },
+    param,
+  });
+  const lower = sampleRows(loft.lowerAt, count);
+  const lowerRows = rowsFor(lower.lengths, LOWER_ROWS);
+  const collarRows = loft.boneAvoid ? Math.max(1, Math.ceil(loft.boneAvoid / COLLAR_ROW_MM)) : 0;
+  const rows = [];
+  for (let row = 1; row < lowerRows; row++) rows.push(lower.profiles.map(profile => pick(profile, row / lowerRows, new THREE.Vector3())));
+  if (collarRows) {
+    rows.push(loft.raisedAt.map(p => p.clone()));
+    for (let row = 1; row < collarRows; row++) rows.push(loft.raisedAt.map((p, c) => p.clone().lerp(loft.bottomAt[c], row / collarRows)));
+  }
+  if (reversed) rows.forEach(row => row.reverse());
+  return {
+    rows,
+    record: {
+      columns: count,
+      rows: rows.length,
+      collar_rows: collarRows,
+      base_end: loft.freeEnd ? 'free' : 'axis',
+      base_corner_deg: loft.baseCorner,
+      base_free_clamped: loft.freeClamped,
+      base_free_turned: loft.freeTurned,
+      guarded: loft.guarded,
+      ms: performance.now() - startedAt,
+    },
+  };
+};
+
+/**
+ * @param {object} options
+ * @param {object} options.prepared prepareAbutmentCrown's result (not changed)
+ * @param {THREE.BufferGeometry} options.baseGeometry the interface, placed (world)
+ * @param {THREE.Vector3} options.implantAxis toward the occlusal side
+ * @param {THREE.Vector3} options.implantCenter the platform
+ * @param {{ tissueOffsets: { radial: number, axial: number }[], boneAvoid: number, waistFill?: boolean }} options.param
+ *   AbutmentLoft's design parameters (only a uniform radial offset is used here); waistFill
+ *   false leaves an outward offset's waist as it is
+ * @param {boolean} [options.fromRim] a stump: loft from its rim itself, no cut (see above)
+ * @returns {{ geometry: THREE.BufferGeometry|null, error?: string, record?: object }}
+ *   the shell above J plus the lower part, one open boundary: the interface's rim with a
+ *   point under every column (conform the interface to it before merging the two).
+ */
+const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, implantCenter, param, fromRim = false }) => {
+  const startedAt = performance.now();
+  const timings = {};
+  const lap = name => {
+    timings[name] = Math.round(performance.now() - startedAt);
+  };
+  const axis = implantAxis.clone().normalize();
+  const { angleOf, radialAt } = createFrame(implantCenter, axis);
+  const heightOf = point => point.clone().sub(implantCenter).dot(axis);
+
+  // The rim (= the margin, fitted) and its height round the axis, smoothed: J is a level above it.
+  const rimPoints = prepared.topPoints;
+  const rimSampler = new AngleSampler(rimPoints, angleOf);
+  const rimAngles = rimPoints.map(angleOf);
+  const rimHeights = smoothByAngle(rimPoints.map(heightOf), rimAngles, 0.15);
+  const aboveRim = point => heightOf(point) - rimSampler.number(rimHeights, angleOf(point));
+
+  const cut = fromRim ? wholeShell(prepared.crown) : cutShell(prepared.crown, aboveRim, J_HEIGHT_MM);
+  if (cut.error) return { geometry: null, error: cut.error };
+  lap('cut');
+  const { positions, triangles } = cut;
+  const loop = evenOutLoop(positions, triangles, cut.loop);
+  lap('even');
+
+  // J smoothed along its length; the shell's vertices on it move with it. Where that would turn
+  // a triangle beside J over (a vertex the cut left just above J), the move there is halved,
+  // down to none. A stump's rim only a little (RIM_SMOOTH_MM): it is on the margin already, but
+  // can zigzag by a few hundredths of a millimetre, which laced to the first row folds over.
+  const rawJ = loop.map(vertex => new THREE.Vector3(positions[vertex * 3], positions[vertex * 3 + 1], positions[vertex * 3 + 2]));
+  const smoothJ = smoothLoopByArcLength(rawJ, fromRim ? RIM_SMOOTH_MM : J_SMOOTH_MM);
+  const onJ = new Map(loop.map((vertex, i) => [vertex, i]));
+  const corner = (t, k, target) => target.set(positions[triangles[t + k] * 3], positions[triangles[t + k] * 3 + 1], positions[triangles[t + k] * 3 + 2]);
+  const p0 = new THREE.Vector3();
+  const p1 = new THREE.Vector3();
+  const p2 = new THREE.Vector3();
+  const faceNormal = t => {
+    corner(t, 0, p0);
+    corner(t, 1, p1).sub(p0);
+    corner(t, 2, p2).sub(p0);
+    return new THREE.Vector3().crossVectors(p1, p2);
+  };
+  const besideJ = [];
+  for (let t = 0; t < triangles.length; t += 3) {
+    if (onJ.has(triangles[t]) || onJ.has(triangles[t + 1]) || onJ.has(triangles[t + 2])) besideJ.push({ t, normal: faceNormal(t).normalize() });
+  }
+  const share = new Float64Array(loop.length).fill(1);
+  const jPoints = rawJ.map(p => p.clone());
+  let held = 0;
+  for (let pass = 0; pass <= 5; pass++) {
+    loop.forEach((vertex, i) => {
+      jPoints[i].lerpVectors(rawJ[i], smoothJ[i], share[i]);
+      positions[vertex * 3] = jPoints[i].x;
+      positions[vertex * 3 + 1] = jPoints[i].y;
+      positions[vertex * 3 + 2] = jPoints[i].z;
+    });
+    if (pass === 5) break;
+    let turned = false;
+    for (const { t, normal } of besideJ) {
+      const now = faceNormal(t);
+      if (now.dot(normal) > 0.5 * now.length()) continue;
+      turned = true;
+      for (let k = 0; k < 3; k++) {
+        const i = onJ.get(triangles[t + k]);
+        if (i === undefined) continue;
+        if (share[i] === 1) held++;
+        share[i] = pass === 4 ? 0 : share[i] * 0.5;
       }
-      lengths.push(arc[arc.length - 1]);
-      out.push({ pts, arc });
     }
-    return { profiles: out, lengths };
-  };
-  const pick = ({ pts, arc }, fraction, target) => {
-    const s = fraction * arc[arc.length - 1];
-    let k = 1;
-    while (k < arc.length - 1 && arc[k] < s) k++;
-    const t = arc[k] > arc[k - 1] ? (s - arc[k - 1]) / (arc[k] - arc[k - 1]) : 0;
-    return target.lerpVectors(pts[k - 1], pts[k], t);
-  };
+    if (!turned) break;
+  }
+  const jEdges = jPoints.map((p, i) => p.distanceTo(jPoints[(i + 1) % jPoints.length]));
+  const jMove = Math.max(...jPoints.map((p, i) => p.distanceTo(rawJ[i])));
+
+  // The loop must run counterclockwise round the axis (the shell's faces outward): the lower
+  // part's last ring then runs the way orientBaseForStitching turned the interface.
+  const jRawAngles = jPoints.map(angleOf);
+  let turn = 0;
+  for (let i = 0; i < jPoints.length; i++) turn += signedStep(jRawAngles[i], jRawAngles[(i + 1) % jPoints.length]);
+  if (turn < Math.PI) return { geometry: null, error: 'smooth loft: J does not run round the implant' };
+
+  // The columns, one profile each: evenly along J from its first point. Not J's own points:
+  // they are as uneven as the shell's triangles were, and two columns 0.03 mm apart turn a few
+  // micrometres of difference between them into a fold that shows.
+  const jArc = loopArc(jPoints);
+  const jLength = jArc[jPoints.length];
+  const columnCount = Math.max(MIN_COLUMNS, Math.round(jLength / COLUMN_SPACING_MM));
+  const columnJ = resampleLoop(jPoints, columnCount, jArc);
+  const columnRaw = columnJ.map(angleOf);
+  const angles = monotoneAngles(columnRaw);
+  let backtracks = 0;
+  for (let c = 0; c < columnCount; c++) if (signedStep(columnRaw[c], columnRaw[(c + 1) % columnCount]) <= 0) backtracks++;
+
+  const jSampler = new AngleSampler(jPoints, angleOf);
+  const jHeights = smoothByAngle(jPoints.map(heightOf), jRawAngles, 0.15);
+  const aboveJ = point => heightOf(point) - jSampler.number(jHeights, angleOf(point));
+  // A stump's rim: down the implant axis (its shoulder is nearly flat, and leaving along it the
+  // emergence would flare out past the margin before turning down).
+  const jTangents = fromRim
+    ? angles.map(() => axis.clone().negate())
+    : tangentsAtJ(positions, triangles, angleOf, aboveJ, axis, radialAt, angles);
+  lap('tangents');
+
+  // The margin the profiles go through: the drawn margin (not the rim fitted to it, which is
+  // smoothed already: twice smoothed, the corners are cut twice), resampled finely and smoothed
+  // along it.
+  const drawn = (() => {
+    const points = prepared.marginPoints?.length >= 3 ? prepared.marginPoints : rimPoints;
+    const open = points.length > 1 && points[0].distanceTo(points[points.length - 1]) < 1e-6 ? points.slice(0, -1) : points;
+    return open.filter((p, i) => i === 0 || p.distanceTo(open[i - 1]) > 1e-6);
+  })();
+  const rimArc = loopArc(drawn);
+  const marginFine = resampleLoop(drawn, Math.max(64, Math.round(rimArc[drawn.length] / MARGIN_STEP_MM)), rimArc);
+  const margin = smoothTwice(marginFine, MARGIN_SMOOTH_MM);
+  const marginSampler = new AngleSampler(margin, angleOf);
+  // A stump's rim is the margin the profiles start from.
+  const marginAt = fromRim ? columnJ.map(p => p.clone()) : angles.map(angle => marginSampler.vector(margin, angle));
+  lap('margin');
+
+  const base = prepareBase(baseGeometry, axis, implantCenter, angleOf);
+  if (base.error) return { geometry: null, error: base.error };
+  const {
+    boneAvoid, radialOffset, bottomAt, raisedAt, freeEnd, upperAt, lowerAt, guarded, fairMove, freeClamped, freeTurned, baseCorner,
+  } = loftColumns({ columnJ, angles, jTangents, marginAt, fromRim, axis, implantCenter, radialAt, base, param });
+
   lap('profiles');
-  const upper = fromRim ? null : sampleRows(upperAt);
-  const lower = sampleRows(lowerAt);
+  const upper = fromRim ? null : sampleRows(upperAt, columnCount);
+  const lower = sampleRows(lowerAt, columnCount);
   lap('sample');
 
   // An outward offset: its waist at the margin filled, up onto the shell (waistFill). The
@@ -1867,7 +1986,6 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
     }
     lap('fill');
   }
-  const rowsFor = (lengths, [low, high]) => THREE.MathUtils.clamp(Math.ceil(Math.max(...lengths) / ROW_SPACING_MM), low, high);
   const upperRows = fromRim ? 0 : rowsFor(upper.lengths, UPPER_ROWS);
   const lowerRows = rowsFor(lower.lengths, LOWER_ROWS);
   const collarRows = boneAvoid ? Math.max(1, Math.ceil(boneAvoid / COLLAR_ROW_MM)) : 0;
@@ -2009,4 +2127,4 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
   };
 };
 
-export { buildSmoothAbutmentGeometry, J_HEIGHT_MM };
+export { buildSmoothAbutmentGeometry, smoothEmergenceRows, J_HEIGHT_MM };
