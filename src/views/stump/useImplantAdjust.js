@@ -53,7 +53,8 @@ const clampTilts = tilts => {
  *   the view becomes tilts from the axis the implant stands on (the stump's insertion axis)
  */
 const useImplantAdjust = ({ active, hasJob, params, setParams, place, setDragging, prepJaw, viewAxis, setAxisFromView = null }) => {
-  const [showImplant, setShowImplant] = useState(true);
+  // Off until asked for: the handles sit over the part and catch left-button presses there (QC 2026-12-14).
+  const [showImplant, setShowImplant] = useState(false);
   const [translucent, setTranslucent] = useState(false);
   // 'off', 'md' (the plane through the axis along mesio-distal, seen from buccal) or 'bl' (seen from mesial)
   const [section, setSection] = useState('off');
