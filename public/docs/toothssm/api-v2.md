@@ -1,6 +1,6 @@
 # AI排牙 API v2 串接說明
 
-文件版本：2026-12-04（試接版；排牙預設推開重疊的鄰牙 `push_overlaps`；可以只送一顎的口掃，見〈只有一顎的口掃〉）。v2 現在在 AI 分派器的**測試站**；正式站換成 v2 的時間另行通知。舊版 v1（嘉義的 `/toothssm/v1/...`，見「API v1 串接文件」；台中的 v1 在 2026-11-17 停止）照常可用，換成 v2 之後保留到約 2026-11-24。每次 API 更新的內容，見同一處的「更新內容」。
+文件版本：2026-12-14（試接版；生成可以只重做手調過的牙，見〈只重做手調過的牙（`regenerate`）〉；排牙預設推開重疊的鄰牙 `push_overlaps`；可以只送一顎的口掃，見〈只有一顎的口掃〉）。v2 現在在 AI 分派器的**測試站**；正式站換成 v2 的時間另行通知。舊版 v1（嘉義的 `/toothssm/v1/...`，見「API v1 串接文件」；台中的 v1 在 2026-11-17 停止）照常可用，換成 v2 之後保留到約 2026-11-24。每次 API 更新的內容，見同一處的「更新內容」。
 
 v2 把 AI排牙拆成三個步驟，可以任意組合：
 
@@ -13,6 +13,7 @@ v2 把 AI排牙拆成三個步驟，可以任意組合：
 - 一筆 job 用 `steps` 說要做哪幾步（一律照 a → b → c 的順序跑），用 `inputs` 給手上已有的檔案。共 7 種組合：a、ab、abc、ac、b、bc、c。
 - 手上已經是一顆一顆分開的牙冠時，可以直接送牙冠排牙（c），不用合成口掃、也不用做標記：見〈只送分開的牙冠（`crowns`）〉。
 - 只有一顎的口掃也可以，三個步驟都能做：見〈只有一顎的口掃〉。
+- 分牙後手調了幾顆牙的 labels，重新生成時可以只重做那幾顆、其他牙沿用上一筆：見〈只重做手調過的牙（`regenerate`）〉。
 - 每筆 job 的結果都是一個**結果包**（zip），格式和輸入包相同：可以直接當下一筆 job 的輸入，不用轉換。
 - 透過 AI 分派器呼叫：檔案一律用網址交換；分派器挑一台有空的主機（嘉義、台中）做，一台出錯會自動換另一台重做一次。
 - **在 eztest 上試**：「AI排牙」分頁上方的「API 版本」切到「v2（試接中）」，勾要做的步驟、主機選「分派器（測試站）」（就是這份文件的網址）。分開的牙冠：輸入選「只送牙冠（zip，只排牙）」。只有一顎：只選那一顎的口掃（或只有一顎的牙冠 zip）。有排牙步驟時可以勾「指定座標系」填 `occlusal_up`、`occlusal_forward`；結果的「座標系」那一行有「填入指定座標系」，把服務這次用的方向填回來。畫面直接畫出結果包裡的分牙、牙齒和排牙前後，結果包、`plan.json`、`axes.json` 都可以下載，和你們程式拿到的對照；分牙、生成牙齒、排牙後也可以直接下載成 STL（「下載 STL（zip）」：eztest 從結果包轉的，和送出的口掃同一個座標系，zip 裡的 README.txt 說明每個資料夾）。
@@ -156,6 +157,36 @@ v2 把 AI排牙拆成三個步驟，可以任意組合：
 - `plan.json` 的 `frame_check`：`source` 是 `computed`（服務算的）或 `caller`（你給的）、`method` 寫怎麼算的、`up` 和 `forward` 是實際用的方向（同上的座標系）；你有給時，`vs_computed.deg` 是和牙冠算的差幾度。
 - 兩顎時服務只看下顎前後牙的重心，下顎一邊缺大臼齒時，算出的前方會偏 15–40°（8 個測試案例中有 3 例）。這種病例給 `occlusal_forward`，就照你給的方向排。
 
+## 只重做手調過的牙（`regenerate`）
+
+分牙後發現某顆分得不好、手調 labels 再送生成時，可以只重做那幾顆，其他牙沿用上一筆的結果，不用等全部重做。
+
+```json
+{"service": "toothssm",
+ "inputs": {"bundle": "job:<上一筆做過 generate 的 id>", "upper.labels": "<改過的上顎 labels 的 get_url>"},
+ "params": {"steps": ["generate"], "regenerate": "changed"}}
+```
+
+- `regenerate` 的值：
+  - `"changed"`：服務比對你送的 labels 和 `bundle` 裡的 labels，只重做有變的牙：你手調的那顆，加上被它拿走或給它面的鄰牙。
+  - 牙位的 list，例如 `[16]`、`[11, 21]`：只重做這幾顆。labels 可以不送，用 `bundle` 裡的。
+  - `"all"`（預設）：全部重做，和以前一樣。
+- 沒重做的牙：結果包裡的檔案和上一筆**逐位元組相同**，牙軸（`teeth/axes.json`）也一樣。重做的牙會讓開鄰牙，但不推動沒重做的牙。
+- 結果包 `manifest.json` 的 `jaws.<顎>.teeth` 多了 `regenerated`（這次重做的）、`kept`（沿用的）、`removed`（labels 裡已經沒有、拿掉的）。
+- 要給的：
+  - `bundle`：上一筆做過 generate 的結果包（`job:<id>` 或上傳的網址），裡面要有整顆牙；用 `changed` 時也要有 labels。
+  - 改過的 labels（`upper.labels`、`lower.labels`）：只送改過的那一顎，另一顎用 `bundle` 裡的。
+- 會被拒絕（`input_rejected`，`message` 開頭是下面的錯誤碼）：
+  - 和 `segment` 一起送：`conflicting_params`（分牙會重做所有的 labels）。
+  - `crown` 不是 `fit`：`conflicting_params`。
+  - `res`、`crown`、`root`、`root_fix`、`fast_roots` 和 `bundle` 當初的不同：`conflicting_params`（沿用的牙和新做的牙會對不起來）。
+  - 另外送的口掃和 `bundle` 裡的不是同一份：`invalid_input`。
+  - `bundle` 裡沒有整顆牙，或用 `changed` 時沒有 labels：`missing_input`，`message` 說缺什麼。
+- labels 裡有、`bundle` 沒有整顆牙的牙，也會重做；`bundle` 有、labels 裡已經沒有的牙，就拿掉。
+- 可以接著排牙：`"steps": ["generate", "align"]`，排的是沿用的牙加上重做的牙。
+- 時間（經分派器的全程，2026-12-14）：重做 1 顆，派到嘉義約 13 秒、台中約 16 秒、雲端（兩台都忙時）約 40–50 秒；全部重做是 52、82、87 秒。嘉義 8 個案例的中位數：重做 1 顆 12.6 秒、2 顆 13.5 秒，全部重做 52.1 秒。
+- 為什麼不乾脆全部重做：牙弓中心、咬合方向是用所有牙冠算的，全部重做時你沒動的牙也可能變。8 個測試案例只手改一顆，其中 3 例別的牙變了 3.7–7.4 mm，多半在牙根。用 `regenerate` 的話，只有重做的牙會變。
+
 ## 參數（`params`）
 
 除了 `steps`，都可以不給；不給就用預設。給了這筆 job 不會跑的步驟的參數，會被拒絕（`param_not_used`）。
@@ -169,6 +200,7 @@ v2 把 AI排牙拆成三個步驟，可以任意組合：
 | `root` | generate | `virtual`、`generated`、`none` | `virtual` | 牙冠下面接什麼：`virtual` 沿牙軸的短虛擬牙根；`generated` AI 生成的牙根；`none` 只給開口的牙冠，接你自己的牙根（**不能排牙**） |
 | `root_fix` | generate | `true`、`false` | `true` | 牙根方向修正 |
 | `fast_roots` | generate | `true`、`false` | `true` | 牙根步驟的加速 |
+| `regenerate` | generate | `all`、`changed`、FDI 牙位（11–48）的 list | `all` | 只重做部分牙：`changed`＝labels 和 `bundle` 裡的不同的牙；list＝這幾顆；其他牙沿用 `bundle` 裡的整顆牙。見〈只重做手調過的牙（`regenerate`）〉 |
 | `close_gaps` | align | `true`、`false` | `true` | 排牙後收縫：沿牙弓平移，把排牙前就相鄰的牙收到剛好接觸（見〈plan.json〉的 `close_gaps`）；`false`＝排牙模型的結果原樣 |
 | `push_overlaps` | align | `true`、`false` | `true` | 收縫時也把重疊的鄰牙推開：兩顎一起算，每顆牙沿牙弓、往唇／頰側各最多多移 0.5 mm。`false`＝只收縫（2026-12-02 以前的做法）。`close_gaps` 是 `false` 時沒有作用。見〈推開重疊 `push_overlaps`〉 |
 | `fixed_teeth` | align | FDI 牙位（11–48）的 list | `[]`（不固定） | 這幾顆牙排牙時不動：不旋轉、不平移，矩陣是單位矩陣；其他牙照常排。例：`[16, 26, 36, 46]`。見〈固定牙齒 `fixed_teeth`〉 |
@@ -298,7 +330,7 @@ job 失敗（`status` 是 `failed`）：
 | `host_failed` | 主機出錯，已自動換一台重做一次，還是失敗 | 稍後再送 |
 | `deadline_exceeded` | 超過建 job 時給的 `deadline_s` | — |
 
-服務的錯誤碼（出現在 `input_rejected` 的 `message`）：`unknown_input`（沒有這個輸入名稱）、`missing_input`（缺哪些輸入；一顎的口掃配另一顎的 labels 也是）、`input_not_used`、`duplicate_input`（`crowns` 和口掃、labels、`bundle` 一起送）、`param_not_used`、`conflicting_params`（例如 `root=none` 又要排牙、`occlusal_up` 和 `occlusal_forward` 只給一個）、`invalid_params`（例如 `occlusal_up` 和 `occlusal_forward` 差不到 45°）、`invalid_input`（檔案讀不了，或標記和口掃對不上）、`step_failed`（某一步算失敗，例如分不出牙；給的座標系方向相反時是 `align refused`）。
+服務的錯誤碼（出現在 `input_rejected` 的 `message`）：`unknown_input`（沒有這個輸入名稱）、`missing_input`（缺哪些輸入；一顎的口掃配另一顎的 labels 也是）、`input_not_used`、`duplicate_input`（`crowns` 和口掃、labels、`bundle` 一起送）、`param_not_used`、`conflicting_params`（例如 `root=none` 又要排牙、`occlusal_up` 和 `occlusal_forward` 只給一個、`regenerate` 和 `segment` 一起送）、`invalid_params`（例如 `occlusal_up` 和 `occlusal_forward` 差不到 45°）、`invalid_input`（檔案讀不了，或標記和口掃對不上）、`step_failed`（某一步算失敗，例如分不出牙；給的座標系方向相反時是 `align refused`）。
 
 ## 時間
 
