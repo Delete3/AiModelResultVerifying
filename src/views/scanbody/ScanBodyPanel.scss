@@ -1,0 +1,128 @@
+// The 掃描桿定位 tab (ScanBodyPanel.jsx).
+
+.scanbody-panel {
+  .ant-upload-drag {
+    background: #fafbfc;
+  }
+
+  .sb-drop-title {
+    margin: 4px 0;
+    font-size: 14px;
+    color: #1f2937;
+  }
+
+  .sb-drop-hint {
+    margin: 0;
+    font-size: 12px;
+    color: #6b7280;
+    word-break: break-all;
+  }
+}
+
+.sb-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13px;
+
+  > span:first-child {
+    flex: none;
+    width: 4.5em;
+    color: #374151;
+  }
+
+  .ant-slider {
+    flex: 1;
+  }
+}
+
+.sb-hint {
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.sb-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.sb-card {
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.sb-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.sb-meta,
+.sb-stage {
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.sb-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 4px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+
+.sb-warnings {
+  margin-bottom: 4px;
+}
+
+.sb-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+
+  th,
+  td {
+    padding: 3px 4px;
+    border-bottom: 1px solid #f0f1f3;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  th {
+    color: #6b7280;
+    font-weight: 500;
+  }
+
+  tbody tr {
+    cursor: pointer;
+  }
+
+  tbody tr:hover {
+    background: #f8fafc;
+  }
+
+  .sb-num {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .sb-diff td {
+    color: #c92a2a;
+  }
+
+  .ant-tag {
+    margin: 0;
+  }
+}
+
+.sb-legend .sb-swatch {
+  margin-left: 2px;
+}

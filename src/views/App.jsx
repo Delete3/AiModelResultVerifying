@@ -9,6 +9,7 @@ import CaseScene, { jawOfFdi } from '../utils/function/CaseScene';
 import CheckGroundTrue from '../utils/function/CheckGroundTrue';
 import MarginEditor from '../utils/function/margin-editor/MarginEditor';
 import PreviewScene from '../utils/function/PreviewScene';
+import ScanBodyScene from '../utils/function/ScanBodyScene';
 import ToothAlignScene from '../utils/function/ToothAlignScene';
 import ToothSegScene from '../utils/function/ToothSegScene';
 import { useCaseScene } from '../utils/tool/useStores';
@@ -17,6 +18,7 @@ import DirectFlowToothPanel from './advanced/DirectFlowToothPanel';
 import LegacyTools from './legacy/LegacyTools';
 import PreviewOverlay from './preview/PreviewOverlay';
 import PreviewPanel from './preview/PreviewPanel';
+import ScanBodyPanel, { ScanBodyLegend } from './scanbody/ScanBodyPanel';
 import SceneOverlay from './SceneOverlay';
 import TeethIdMarkers from './teethid/teethIdMarkers';
 import TeethIdPanel from './teethid/TeethIdPanel';
@@ -45,21 +47,24 @@ function App({ appSwitcher }) {
     CheckGroundTrue.init();
     // After the lights and the axes exist: each puts them on its own layer too.
     PreviewScene.init();
+    ScanBodyScene.init();
     ToothSegScene.init();
     ToothAlignScene.init();
   }, []);
 
-  // The model preview, AI分牙 and AI排牙 tabs each have the view to themselves, on their own layer;
+  // The model preview, 掃描桿定位, AI分牙 and AI排牙 tabs each have the view to themselves, on their own layer;
   // every other tab shows the case. Leave before entering: each one saves the camera view it
   // hands back, so the tab being left has to go first.
   useEffect(() => {
     if (tab !== 'preview') PreviewScene.setActive(false);
+    if (tab !== 'scanbody') ScanBodyScene.setActive(false);
     if (tab !== 'toothseg') ToothSegScene.setActive(false);
     if (tab !== 'toothalign') ToothAlignScene.setActive(false);
     if (tab === 'preview') PreviewScene.setActive(true);
+    if (tab === 'scanbody') ScanBodyScene.setActive(true);
     if (tab === 'toothseg') ToothSegScene.setActive(true);
     if (tab === 'toothalign') ToothAlignScene.setActive(true);
-    MarginEditor.setSuspended(tab === 'preview' || tab === 'toothseg' || tab === 'toothalign');
+    MarginEditor.setSuspended(['preview', 'scanbody', 'toothseg', 'toothalign'].includes(tab));
     // AI齒位 shows the case (layer 0) with its own labels on it, only while it is open.
     TeethIdMarkers.setActive(tab === 'teethid');
   }, [tab]);
@@ -120,6 +125,14 @@ function App({ appSwitcher }) {
                   children: <PreviewPanel />,
                 },
                 {
+                  // 2026-12-14: ezai-scanbody through the dispatcher's test site (mode: scanbody):
+                  // the scan bodies on a scanning jig, the rule and AI methods side by side. Its
+                  // own layer and its own scan.
+                  key: 'scanbody',
+                  label: '掃描桿定位',
+                  children: <ScanBodyPanel />,
+                },
+                {
                   key: 'direct',
                   label: '直接呼叫 FlowTooth',
                   children: <DirectFlowToothPanel fdi={fdi} prepJaw={prepJaw} />,
@@ -151,6 +164,7 @@ function App({ appSwitcher }) {
           <main className='viewport'>
             <div ref={containerRef} className='editor' />
             {tab === 'preview' ? <PreviewOverlay />
+              : tab === 'scanbody' ? <ScanBodyLegend />
               : tab === 'toothseg' ? <ToothSegOverlay />
                 : tab === 'toothalign' ? <ToothAlignOverlay /> : <SceneOverlay />}
           </main>
