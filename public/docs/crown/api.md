@@ -1,6 +1,6 @@
 # 牙冠設計 API 串接說明
 
-文件版本：2026-12-03（支台齒還在依 QC 回饋調整的參數從文件拿掉，請不要送，見「無支台齒與支台齒」；改正 `cutback` 前牙、後牙的預設做法與 `mode=stump` 離對咬的預設；寫清楚 `stump_height_mm` 2026-12-02 起的意思。API 本身沒有改）。之前：2026-12-02 晚上（改寫成以新寫法為主：最前面加「改接清單」、使用流程與範例改用 `mode`、上下顎不用先標、一筆多顆；補上 `auto_orient=false` 兩顎要用同一個旋轉、帶座標的參數也要在轉過的座標，`inputs.scans` 不能和 `margin_pts`、`stump_url` 一起送，一筆多顆時 `all_tooth_numbers` 要自己填。API 本身沒有改）。之前：2026-12-02（支台齒照 QC 修整：齦下深度、尖端圓角、前牙舌側補直、修平順、肩台帶，資料庫支台齒的高度從牙冠定，見「無支台齒與支台齒」；`mode`、一筆多顆、不給齒位由 AI 判、口掃 AI、`auto_orient=false`、指出上下顎檔案放反，兩站都有；margin AI 換新模型，見「更新內容」）。之前：2026-11-18 傍晚（PEEK abut 的外壁下緣也整理成一圈）；2026-11-18 下午（支台齒 `mode=stump`：預設多回牙冠外壁、`outputs` 選要哪些檔、收掃描桿的位置與軸向、送回改過的支台齒重做外壁（`stump_shape=supplied`）、回報外壁厚度；外壁下緣整理成一圈）；2026-11-18 呼叫方式改以 **AI 分派器**為主，直連主機的方式移到最後一節「直連主機（舊方式）」；2026-11-18 補上支台齒 `mode=stump` 與無支台齒的 `stump_shape`；2026-11-17 台中也有 `crown_model=heygears`、`occlusal_detail`；2026-11-11 `crown_model=heygears` 換成新版模型，`occlusal_detail=1` 改上 HeyGears 咬合面紋路，舊版暫時保留為 `heygears_v1`；2026-11-04 貼合鄰牙不再留下折痕、新增 `occlusal_detail`；2026-11-03 新增 `crown_model=heygears`。每次 API 更新的內容，見同一處的「更新內容」（changelog.md）。
+文件版本：2026-12-14（支台齒的植體位置、軸向可以直接用「掃描桿定位」分頁的 `mode: scanbody` 結果，見「無支台齒與支台齒」與改接清單第 11 項。API 本身沒有改）。之前：2026-12-03（支台齒還在依 QC 回饋調整的參數從文件拿掉，請不要送，見「無支台齒與支台齒」；改正 `cutback` 前牙、後牙的預設做法與 `mode=stump` 離對咬的預設；寫清楚 `stump_height_mm` 2026-12-02 起的意思。API 本身沒有改）。之前：2026-12-02 晚上（改寫成以新寫法為主：最前面加「改接清單」、使用流程與範例改用 `mode`、上下顎不用先標、一筆多顆；補上 `auto_orient=false` 兩顎要用同一個旋轉、帶座標的參數也要在轉過的座標，`inputs.scans` 不能和 `margin_pts`、`stump_url` 一起送，一筆多顆時 `all_tooth_numbers` 要自己填。API 本身沒有改）。之前：2026-12-02（支台齒照 QC 修整：齦下深度、尖端圓角、前牙舌側補直、修平順、肩台帶，資料庫支台齒的高度從牙冠定，見「無支台齒與支台齒」；`mode`、一筆多顆、不給齒位由 AI 判、口掃 AI、`auto_orient=false`、指出上下顎檔案放反，兩站都有；margin AI 換新模型，見「更新內容」）。之前：2026-11-18 傍晚（PEEK abut 的外壁下緣也整理成一圈）；2026-11-18 下午（支台齒 `mode=stump`：預設多回牙冠外壁、`outputs` 選要哪些檔、收掃描桿的位置與軸向、送回改過的支台齒重做外壁（`stump_shape=supplied`）、回報外壁厚度；外壁下緣整理成一圈）；2026-11-18 呼叫方式改以 **AI 分派器**為主，直連主機的方式移到最後一節「直連主機（舊方式）」；2026-11-18 補上支台齒 `mode=stump` 與無支台齒的 `stump_shape`；2026-11-17 台中也有 `crown_model=heygears`、`occlusal_detail`；2026-11-11 `crown_model=heygears` 換成新版模型，`occlusal_detail=1` 改上 HeyGears 咬合面紋路，舊版暫時保留為 `heygears_v1`；2026-11-04 貼合鄰牙不再留下折痕、新增 `occlusal_detail`；2026-11-03 新增 `crown_model=heygears`。每次 API 更新的內容，見同一處的「更新內容」（changelog.md）。
 
 上傳一組上下顎口掃和要做牙冠的牙位（FDI），服務會自動擺正口掃、預測 margin（也可以用你畫好的 margin）、生成牙冠，最後回傳一個 zip。還沒有支台齒的位置（例如植體）也能做牙冠外壁（`no_abutment`），或做支台齒加上面的牙冠外壁（`mode=stump`），也能送回你們改過的支台齒重做牙冠外壁，見「無支台齒與支台齒」。
 
@@ -26,8 +26,9 @@
 | 8 | 上下顎檔案放反沒有提醒 | 讀 `warnings`：`arch_swapped` 時提醒使用者確認上下顎（見「口掃 AI」） | 測試站把上下顎網址對調送一筆 `mode: orient`，畫面跳出提醒 |
 | 9 | AI 沒把握也照做 | 用到 AI 判斷的 job 送 `params.on_uncertain: stop`：上下顎沒把握時停下、回給人確認 | 沒把握時 `stopped_at` 是 `arch` |
 | 10 | 支台齒形狀要自己修 | `mode: stump`（`library`、`cutback`）2026-12-02 起預設就照 QC 修整，形狀由服務決定，**不要送修整的參數**；要讓技師調齦下深度就送 `gingival_depth_*`，指定高度送 `stump_height_mm`（見「無支台齒與支台齒」） | `manifest.json` 有 `stump.finish` |
+| 11 | 支台齒的植體位置、軸向由人在畫面上點三點 | 先送 `mode: scanbody`（2026-12-14 起，正式站），人確認後把 `platform: library` 那支的 `implant_position`、`implant_axis` 寫成 `"x,y,z"` 送進 `mode: stump`，不用轉座標。`O_M_M`、`O_R_M` 照舊手動三點。詳見「掃描桿定位」分頁的「API 串接文件」 | `manifest.json` 的 `stump.axis_source` 是 `implant_axis`，`stump.implant` 沒有「離 margin 太遠」的警告 |
 
-第 1–3、5、6 項是建議一定要接的；第 4 項只在你們的口掃本來就轉到擺正座標時才有用；第 7–10 項看你們的畫面要不要用。
+第 1–3、5、6 項是建議一定要接的；第 4 項只在你們的口掃本來就轉到擺正座標時才有用；第 7–11 項看你們的畫面要不要用。
 
 ## 經分派器和直連主機的差別
 
@@ -394,8 +395,8 @@ HeyGears 的 job 像這樣：
 | 名稱 | 能配什麼 | 值 | 說明 |
 |---|---|---|---|
 | `outputs` | `mode=stump` | 逗號分隔：`stump`、`crown`、`scan_with_stump` | zip 裡要哪些檔。不帶＝`stump,crown`（`supplied`＝`crown`）。只有不要 `crown` 的 `library`／`virtual` 支台齒會跳過牙冠（約 1 秒）；`cutback` 一定會做牙冠（支台齒從它內縮），不要 `crown` 只是不放進 zip。沒有 `crown` 又送 `contralateral`：`input_rejected` |
-| `implant_position` | `mode=stump` | `"x,y,z"`（原始口掃的座標，mm） | 掃描桿量到的植體平台中心。**只記錄**（`manifest.json` 的 `stump.implant`：在 margin 下方多深、離 margin 中心多遠），不影響形狀；離 margin 太遠（可能是別的座標系）加警告 |
-| `implant_axis` | `mode=stump` 的 `library`、`cutback` | `"x,y,z"`（原始口掃的座標，正負都可） | 掃描桿量到的植體軸向。沒送 `insertion_axis` 時支台齒沿這個方向立起（`stump.axis_source` 寫 `implant_axis`），也記下它和實際插入方向的夾角 |
+| `implant_position` | `mode=stump` | `"x,y,z"`（原始口掃的座標，mm） | 掃描桿量到的植體平台中心，可以直接用 `mode: scanbody` 結果的 `implant_position`（只用 `platform: library`、人確認過的那支；見「掃描桿定位」分頁的串接文件）。**只記錄**（`manifest.json` 的 `stump.implant`：在 margin 下方多深、離 margin 中心多遠），不影響形狀；離 margin 太遠（可能是別的座標系）加警告 |
+| `implant_axis` | `mode=stump` 的 `library`、`cutback` | `"x,y,z"`（原始口掃的座標，正負都可） | 掃描桿量到的植體軸向，可以直接用 `mode: scanbody` 結果的 `implant_axis`。沒送 `insertion_axis` 時支台齒沿這個方向立起（`stump.axis_source` 寫 `implant_axis`），也記下它和實際插入方向的夾角 |
 | `stump_height_mm` | `no_abutment` 或 `mode=stump` | 虛擬支台齒 1.0–6.0；`library` 1.5–8.0 | 支台齒高度（從 margin 平均高度量到頂端）。2026-12-02 起 `mode=stump` 的 `library` 照你給的高度做，離對咬太近只加警告；有做牙冠時，是在牙冠裡面要長到的高度 |
 | `stump_shoulder_mm` | 同上 | 0.3–1.5（虛擬支台齒不帶＝0.8，`library`／`cutback` 不帶＝0.6） | 肩台寬（從 margin 往內） |
 | `stump_shape` | 同上 | `library`、`cutback`；`mode=stump` 還有 `virtual`、`supplied` | 見上表 |

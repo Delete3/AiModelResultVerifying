@@ -8,6 +8,7 @@ import { Alert, Button, Checkbox, InputNumber, Segmented, Select, Slider, Tag, U
 import { getDispatcherStatus, summarizeDispatcher } from '../../utils/function/DispatcherApi';
 import { CLASSES, STATUS_LABEL, WARNING_LABEL, pairRuns, runScanBody } from '../../utils/function/ScanBodyApi';
 import ScanBodyScene, { RUN_COLOR } from '../../utils/function/ScanBodyScene';
+import ScanBodyDocs from './ScanBodyDocs';
 
 // The 掃描桿定位 tab (2026-12-14): a scanning-jig scan, ezai-scanbody's answers on it through the
 // AI dispatcher's test site (`mode: scanbody`, docs/api-v2.md §12), and the rule and AI methods
@@ -133,10 +134,12 @@ const ScanBodyPanel = () => {
   const done = kind => runs[kind] && !runs[kind].busy && !runs[kind].error ? runs[kind] : null;
 
   return <div className='scanbody-panel'>
+    <ScanBodyDocs />
+
     <section className='panel-section'>
       <p className='panel-note'>
         掃描治具（或口內有掃描桿）的 STL，經分派器測試站送到 ezai-scanbody（CPU），找出每支掃描桿的種類、植體位置和軸向。
-        規則版是給呼叫端的版本；AI 版（同事的 DGCNN）只在這裡比較。位置在各種類的平台偏移確認前是牙冠庫模型的原點。
+        規則版是給呼叫端的版本（正式站 2026-12-14 起）；AI 版（同事的 DGCNN）只在這裡比較。01–04 的位置是植體平台中心；O_M_M、O_R_M 的平台還沒確認，位置是模型原點。
       </p>
       <Upload.Dragger
         accept='.stl'
