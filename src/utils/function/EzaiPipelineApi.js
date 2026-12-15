@@ -52,10 +52,12 @@ const PIPELINE_BASE = '/api/pipeline';
 // Both production pipelines have it -- z790 since 2026-10-06, Chiayi since 2026-10-07 -- and
 // a deployment without it answers such a job with a 422.
 //
-// `crownModels` lists the crown models a deployment serves besides its default (v3), by the name
-// sent as crown_model (CROWN_MODELS below): Chiayi 'heygears' since 2026-11-03. A pipeline older
-// than the option does not refuse it -- it drops it, and the job comes back with a v3 crown and
-// no warning -- so the panel only ever sends a name to a target that lists it.
+// `crownModels` lists the crown models a deployment may be asked for by name, sent as crown_model
+// (CROWN_MODELS below): 'v4' (served as 'heygears' 2026-11-03 to 2026-12-15) and, where the pipeline
+// knows the name (2026-12-15), 'v3'. `crownDefault` says what that pipeline builds when no
+// crown_model is sent: 'v4' with its occlusal texture since 2026-12-15; absent = v3. A pipeline
+// older than the option does not refuse a name -- it drops it, and the job comes back with a v3
+// crown and no warning -- so the panel only ever sends a name to a target that lists it.
 //
 // `occlusalDetail: true` marks a deployment whose pipeline passes occlusal_detail=1 to the crown
 // service: grooves and fossae deepened after decoding, premolars and molars only. Chiayi since
@@ -82,7 +84,8 @@ const PIPELINE_TARGETS = {
     contralateral: true,
     // crown_model=heygears (full1ed + its occlusal texture) and occlusal_detail since 2026-11-17,
     // the same crown service as Chiayi's (FlowToothSDF 03491f5).
-    crownModels: ['heygears'],
+    crownModels: ['v4', 'v3'],
+    crownDefault: 'v4',
     occlusalDetail: true,
     // mode=stump and stump_shape since 2026-11-17 09:45 (ezai-pipeline f01a7a7).
     libraryStump: true,
@@ -113,7 +116,8 @@ const PIPELINE_TARGETS = {
     contralateral: true,
     // crown_model=heygears since 2026-11-03 (FlowToothSDF train/exocad f4c6d16 + ezai-pipeline
     // 83927a3 on this box); z790 since 2026-11-17.
-    crownModels: ['heygears'],
+    crownModels: ['v4', 'v3'],
+    crownDefault: 'v4',
     // occlusal_detail=1 since 2026-11-04 (FlowToothSDF train/exocad 98c1d73 + ezai-pipeline
     // 6b96617 on this box); z790 since 2026-11-17.
     occlusalDetail: true,
@@ -139,7 +143,8 @@ const PIPELINE_TARGETS = {
     formats: TRI_FORMATS,
     noAbutment: true,
     contralateral: true,
-    crownModels: ['heygears'],
+    crownModels: ['v4', 'v3'],
+    crownDefault: 'v4',
     occlusalDetail: true,
     libraryStump: true,
   },
@@ -160,7 +165,8 @@ const PIPELINE_TARGETS = {
     formats: TRI_FORMATS,
     noAbutment: true,
     contralateral: true,
-    crownModels: ['heygears'],
+    crownModels: ['v4', 'v3'],
+    crownDefault: 'v4',
     occlusalDetail: true,
     libraryStump: true,
   },
@@ -175,7 +181,8 @@ const PIPELINE_TARGETS = {
     formats: TRI_FORMATS,
     noAbutment: true,
     contralateral: true,
-    crownModels: ['heygears'],
+    crownModels: ['v4', 'v3'],
+    crownDefault: 'v4',
     occlusalDetail: true,
     libraryStump: true,
   },
@@ -215,7 +222,7 @@ const PIPELINE_TARGETS = {
     formats: TRI_FORMATS,
     noAbutment: true,
     contralateral: true,
-    crownModels: ['heygears'],
+    crownModels: ['v4'],
     occlusalDetail: true,
     libraryStump: true,
     abutmentFinish: true,
@@ -237,19 +244,26 @@ const isPosteriorFdi = fdi => [4, 5, 6, 7].includes(Number(fdi) % 10) && [1, 2, 
  * the panel fills in when the model is picked.
  */
 const CROWN_MODELS = {
-  // Since 2026-11-11 (Chiayi): "full1ed", the 8x1024 decoder retrained on all crowns with a style
-  // label and fine-tuned on HeyGears' exocad crowns, premolars and molars only; with
-  // occlusal_detail the crown service gives it the HeyGears occlusal texture (cw25f + groove
-  // sharpening) instead of the carve. It ranked first in blind check round 3. Until then it was
-  // v3 fine-tuned on the same crowns (2026-11-02), still served as heygears_v1 but not offered
-  // here. HeyGears' designers leave ~0.2 mm to the antagonist, which the model does not learn.
-  heygears: {
-    label: 'HeyGears 風格',
-    hint: '只有小臼齒、大臼齒；其他牙位用 v3',
+  // "full1ed", the 8x1024 decoder retrained on all crowns with a style label and fine-tuned on
+  // exocad crowns, premolars and molars only (other teeth get v3); with occlusal_detail the crown
+  // service gives it its occlusal texture (cw25f + groove sharpening) instead of the carve. Served
+  // as 'heygears' from 2026-11-11 (the pipelines still accept that name); since 2026-12-15 called
+  // v4 and every caller's default (the user: our own version, not that customer's).
+  v4: {
+    label: 'v4',
+    hint: '預設。只有小臼齒、大臼齒；其他牙位用 v3',
     teeth: [4, 5, 6, 7],
-    occlusalClearanceMm: 0.2,
-    // The panel ticks 咬合面細節 when this model is picked (user, 2026-11-04); still optional.
+    occlusalClearanceMm: null,
+    // The panel ticks 咬合面細節 with it: a caller that sends nothing gets the texture too.
     occlusalDetail: true,
+  },
+  // The weights every job got before 2026-12-15 (the crown service's 'default').
+  v3: {
+    label: 'v3（舊版）',
+    hint: '12-15 以前的預設',
+    teeth: [1, 2, 3, 4, 5, 6, 7, 8],
+    occlusalClearanceMm: null,
+    occlusalDetail: false,
   },
 };
 
@@ -861,6 +875,9 @@ const runPipelineJob = async ({
   if (crownModel) query.set('crown_model', crownModel);
   if (occlusalClearanceMm != null) query.set('occlusal_clearance', String(occlusalClearanceMm));
   if (occlusalDetail) query.set('occlusal_detail', '1');
+  // No crown_model on a pipeline whose default brings the texture (crownDefault, 2026-12-15): an
+  // unticked 咬合面細節 has to say so, or the job gets the texture anyway.
+  else if (!crownModel && site.crownDefault && mode !== PIPELINE_MODES.marginOnly) query.set('occlusal_detail', '0');
 
   if (site.dispatcher) {
     const { jobId, view, archiveData, uploadSeconds } = await runViaDispatcher({

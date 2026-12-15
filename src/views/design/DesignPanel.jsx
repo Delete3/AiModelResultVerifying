@@ -138,11 +138,15 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
   const [marginSource, setMarginSource] = useState('ai');
   const [marginNotice, setMarginNotice] = useState(null);
   const [ignoreOpposing, setIgnoreOpposing] = useState(false);
-  // 'default' (the service's own, v3) or a CROWN_MODELS key; deliberately not remembered across
-  // visits, so nobody builds HeyGears crowns today because of a choice made last week.
-  const [crownModel, setCrownModel] = useState('default');
+  // A CROWN_MODELS key, or 'default': send no crown_model, as the callers do, and get the target's
+  // crownDefault. Starts at v4 with its texture -- what a caller gets since 2026-12-15 -- named
+  // outright, so the boxes below say what is sent; not remembered across visits.
+  const [crownModel, setCrownModel] = useState(
+    () => (PIPELINE_TARGETS[readStoredTarget()]?.crownModels?.includes('v4') ? 'v4' : 'default'));
   const [occlusalClearance, setOcclusalClearance] = useState(null);
-  const [occlusalDetail, setOcclusalDetail] = useState(false);
+  const [occlusalDetail, setOcclusalDetail] = useState(() => (crownModel === 'default'
+    ? PIPELINE_TARGETS[readStoredTarget()]?.crownDefault === 'v4'
+    : Boolean(CROWN_MODELS[crownModel]?.occlusalDetail)));
   const [contralateral, setContralateral] = useState(false);
   // PEEK abut builds over the library stump by default since 2026-12-03 (the user: it is the one being
   // improved and maintained); the generic virtual stump stays a choice.
@@ -353,7 +357,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
     if (CROWN_MODELS[crownModel] && !PIPELINE_TARGETS[value]?.crownModels?.includes(crownModel)) {
       setCrownModel('default');
       setOcclusalClearance(null);
-      setOcclusalDetail(false);
+      setOcclusalDetail(PIPELINE_TARGETS[value]?.crownDefault === 'v4');
     }
     try {
       window.localStorage.setItem(TARGET_STORAGE_KEY, value);
@@ -364,11 +368,11 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
 
   const chooseCrownModel = value => {
     setCrownModel(value);
-    // Each model comes with the clearance its customer's callers send (HeyGears 0.2 mm), and the
-    // default goes back to none, as every other caller sends; either can be edited afterwards.
+    // A model may come with the clearance its callers send (none today); editable afterwards.
     setOcclusalClearance(CROWN_MODELS[value]?.occlusalClearanceMm ?? null);
-    // HeyGears style comes with 咬合面細節 ticked, and v3 goes back to unticked (user, 2026-11-04).
-    setOcclusalDetail(Boolean(CROWN_MODELS[value]?.occlusalDetail));
+    // v4 comes with 咬合面細節 ticked, v3 with it unticked; 不指定 as the target's default does
+    // it (ticked where that is v4 with its texture, and unticking it sends occlusal_detail=0).
+    setOcclusalDetail(value === 'default' ? site.crownDefault === 'v4' : Boolean(CROWN_MODELS[value]?.occlusalDetail));
   };
 
   // Ticking an option takes the panel to a target that has it; unticking leaves the target alone,
@@ -538,7 +542,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
     blockers.push(`「${site.label}」不能參考對側牙：改選「${labelOf(targetWith(s => s.contralateral))}」或取消勾選`);
   }
   if (model && !site.crownModels?.includes(crownModel)) {
-    blockers.push(`「${site.label}」還沒有「${model.label}」牙冠模型：改選「${labelOf(targetWith(s => s.crownModels?.includes(crownModel)))}」或改回 v3`);
+    blockers.push(`「${site.label}」還沒有「${model.label}」牙冠模型：改選「${labelOf(targetWith(s => s.crownModels?.includes(crownModel)))}」或改成「不指定」`);
   }
   if (crownBuilt && occlusalDetail && posterior && !site.occlusalDetail) {
     blockers.push(`「${site.label}」還沒有「咬合面細節」：改選「${labelOf(targetWith(s => s.occlusalDetail))}」或取消勾選`);

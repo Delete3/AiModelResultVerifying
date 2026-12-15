@@ -1,6 +1,6 @@
 # 牙冠設計 API 串接說明
 
-文件版本：2026-12-14（支台齒的植體位置、軸向可以直接用「掃描桿定位」分頁的 `mode: scanbody` 結果，見「無支台齒與支台齒」與改接清單第 11 項。API 本身沒有改）。之前：2026-12-03（支台齒還在依 QC 回饋調整的參數從文件拿掉，請不要送，見「無支台齒與支台齒」；改正 `cutback` 前牙、後牙的預設做法與 `mode=stump` 離對咬的預設；寫清楚 `stump_height_mm` 2026-12-02 起的意思。API 本身沒有改）。之前：2026-12-02 晚上（改寫成以新寫法為主：最前面加「改接清單」、使用流程與範例改用 `mode`、上下顎不用先標、一筆多顆；補上 `auto_orient=false` 兩顎要用同一個旋轉、帶座標的參數也要在轉過的座標，`inputs.scans` 不能和 `margin_pts`、`stump_url` 一起送，一筆多顆時 `all_tooth_numbers` 要自己填。API 本身沒有改）。之前：2026-12-02（支台齒照 QC 修整：齦下深度、尖端圓角、前牙舌側補直、修平順、肩台帶，資料庫支台齒的高度從牙冠定，見「無支台齒與支台齒」；`mode`、一筆多顆、不給齒位由 AI 判、口掃 AI、`auto_orient=false`、指出上下顎檔案放反，兩站都有；margin AI 換新模型，見「更新內容」）。之前：2026-11-18 傍晚（PEEK abut 的外壁下緣也整理成一圈）；2026-11-18 下午（支台齒 `mode=stump`：預設多回牙冠外壁、`outputs` 選要哪些檔、收掃描桿的位置與軸向、送回改過的支台齒重做外壁（`stump_shape=supplied`）、回報外壁厚度；外壁下緣整理成一圈）；2026-11-18 呼叫方式改以 **AI 分派器**為主，直連主機的方式移到最後一節「直連主機（舊方式）」；2026-11-18 補上支台齒 `mode=stump` 與無支台齒的 `stump_shape`；2026-11-17 台中也有 `crown_model=heygears`、`occlusal_detail`；2026-11-11 `crown_model=heygears` 換成新版模型，`occlusal_detail=1` 改上 HeyGears 咬合面紋路，舊版暫時保留為 `heygears_v1`；2026-11-04 貼合鄰牙不再留下折痕、新增 `occlusal_detail`；2026-11-03 新增 `crown_model=heygears`。每次 API 更新的內容，見同一處的「更新內容」（changelog.md）。
+文件版本：2026-12-15（**牙冠預設改成 v4＋咬合面紋路**：不帶 `crown_model` 時，小臼齒、大臼齒用 v4 模型加紋路，其他牙位照舊用 v3；原本的 `heygears` 改名 `v4`（舊名照收），`heygears_v1` 下架。見「牙冠模型」）。之前：2026-12-14（支台齒的植體位置、軸向可以直接用「掃描桿定位」分頁的 `mode: scanbody` 結果，見「無支台齒與支台齒」與改接清單第 11 項。API 本身沒有改）。之前：2026-12-03（支台齒還在依 QC 回饋調整的參數從文件拿掉，請不要送，見「無支台齒與支台齒」；改正 `cutback` 前牙、後牙的預設做法與 `mode=stump` 離對咬的預設；寫清楚 `stump_height_mm` 2026-12-02 起的意思。API 本身沒有改）。之前：2026-12-02 晚上（改寫成以新寫法為主：最前面加「改接清單」、使用流程與範例改用 `mode`、上下顎不用先標、一筆多顆；補上 `auto_orient=false` 兩顎要用同一個旋轉、帶座標的參數也要在轉過的座標，`inputs.scans` 不能和 `margin_pts`、`stump_url` 一起送，一筆多顆時 `all_tooth_numbers` 要自己填。API 本身沒有改）。之前：2026-12-02（支台齒照 QC 修整：齦下深度、尖端圓角、前牙舌側補直、修平順、肩台帶，資料庫支台齒的高度從牙冠定，見「無支台齒與支台齒」；`mode`、一筆多顆、不給齒位由 AI 判、口掃 AI、`auto_orient=false`、指出上下顎檔案放反，兩站都有；margin AI 換新模型，見「更新內容」）。之前：2026-11-18 傍晚（PEEK abut 的外壁下緣也整理成一圈）；2026-11-18 下午（支台齒 `mode=stump`：預設多回牙冠外壁、`outputs` 選要哪些檔、收掃描桿的位置與軸向、送回改過的支台齒重做外壁（`stump_shape=supplied`）、回報外壁厚度；外壁下緣整理成一圈）；2026-11-18 呼叫方式改以 **AI 分派器**為主，直連主機的方式移到最後一節「直連主機（舊方式）」；2026-11-18 補上支台齒 `mode=stump` 與無支台齒的 `stump_shape`；2026-11-17 台中也有 `crown_model=heygears`、`occlusal_detail`；2026-11-11 `crown_model=heygears` 換成新版模型，`occlusal_detail=1` 改上 HeyGears 咬合面紋路，舊版暫時保留為 `heygears_v1`；2026-11-04 貼合鄰牙不再留下折痕、新增 `occlusal_detail`；2026-11-03 新增 `crown_model=heygears`。每次 API 更新的內容，見同一處的「更新內容」（changelog.md）。
 
 上傳一組上下顎口掃和要做牙冠的牙位（FDI），服務會自動擺正口掃、預測 margin（也可以用你畫好的 margin）、生成牙冠，最後回傳一個 zip。還沒有支台齒的位置（例如植體）也能做牙冠外壁（`no_abutment`），或做支台齒加上面的牙冠外壁（`mode=stump`），也能送回你們改過的支台齒重做牙冠外壁，見「無支台齒與支台齒」。
 
@@ -134,9 +134,9 @@
 | `single_arch` | `true`、`false` | `false` | 只送備牙那一顎（另一顎不要給）。對咬用鄰牙高度的平面代替，咬合面不是照真實咬合做的，每顆都會有一則警告 |
 | `contact_fit` | `true`、`false` | `true` | 牙冠穿進鄰牙的那面牆整平、往回推最多 0.3 mm；margin 上方 1 mm 內（牙齦帶）不動。推完還重疊的留給編修並發警告。`false` 回傳模型原樣 |
 | `contralateral` | `true`、`false` | `false` | 只對前牙（牙位第二碼 1–3）：形狀擬合另一側的同名牙，每顆約多 2 秒。不適用時不套用，原因寫在 `warnings` |
-| `crown_model` | `heygears`（`heygears_v1`：舊版，暫時保留） | v3 | 用哪個牙冠模型，見「牙冠模型」 |
-| `occlusal_clearance` | −0.3–1.0（mm） | 不另外留 | 牙冠咬合面和對咬牙之間至少留這個距離。HeyGears 建議 `0.2` |
-| `occlusal_detail` | 0–2 | 不補 | 生成後補回模型磨平的咬合面細節；`1` 是建議值。只對小臼齒、大臼齒，見「咬合面細節」 |
+| `crown_model` | `v4`、`v3`（`heygears`＝`v4` 的舊名，照收） | v4＋咬合面紋路（v4 沒學過的牙位用 v3） | 用哪個牙冠模型，見「牙冠模型」。2026-12-15 以前不帶是 v3 |
+| `occlusal_clearance` | −0.3–1.0（mm） | 不另外留 | 牙冠咬合面和對咬牙之間至少留這個距離 |
+| `occlusal_detail` | 0–2 | 不帶 `crown_model` 時 `1`（加紋路）；帶了 `crown_model` 時不補 | 生成後補回模型磨平的咬合面細節；`0`＝不補。只對小臼齒、大臼齒，見「咬合面細節」 |
 | `no_abutment` | `true`、`false` | `false` | 還沒有支台齒的位置（例如植體）：要帶你的 margin（`mode: crown`＋`margin_pts`，舊寫法 `mode=margin_override`）。服務放一個支台齒再生成牙冠，多回傳 `virtual_prep.ply`；**牙冠只用外表面** |
 | `stump_height_mm`、`stump_shoulder_mm`、`stump_shape`、`insertion_axis`、`cutback_mm`、`cutback_occlusal_mm` | 見「無支台齒與支台齒」 | 服務決定 | 只能和 `no_abutment=true` 或 `mode=stump` 一起送 |
 | `outputs`、`implant_position`、`implant_axis` | 見「無支台齒與支台齒」 | 服務決定 | 只能和 `mode=stump` 一起送 |
@@ -281,92 +281,65 @@
 
 ## 牙冠模型：`crown_model`
 
-| | 不帶（`default`，v3） | `heygears` |
+| | `v4`（2026-12-15 起的預設） | `v3` |
 |---|---|---|
-| 是什麼 | 所有客戶目前用的模型 | 2026-11-11 起：用全部訓練牙冠重新訓練的較大模型，再用 HeyGears 技師的 exocad 牙冠微調，學 HeyGears 的牙冠風格。之前（11-03 到 11-10）是 v3 再訓練的版本，現在叫 `heygears_v1` |
-| 牙位 | 全部 | **只有小臼齒、大臼齒**（牙位第二碼 4–7）。前牙、犬齒、智齒帶了 `heygears` 也會用 v3 生成，並在 `warnings` 註明 |
-| 建議一起送 | — | `occlusal_clearance=0.2`：HeyGears 的牙冠和對咬牙通常留約 0.2 mm，模型自己學不到。`occlusal_detail=1`：HeyGears 咬合面紋路（見「咬合面細節」） |
+| 是什麼 | 用全部訓練牙冠重新訓練的較大模型，再用技師設計的 exocad 牙冠微調。2026-11-11 到 12-14 叫 `heygears` | 2026-12-15 以前的預設模型 |
+| 牙位 | **只有小臼齒、大臼齒**（牙位第二碼 4–7）。前牙、犬齒、智齒一律用 v3 生成 | 全部 |
+| 咬合面細節 | 帶 `occlusal_detail` 時加上咬合面紋路（見「咬合面細節」） | 帶 `occlusal_detail` 時沿窩溝挖深 |
 
-- 嘉義、台中、雲端都有（台中 2026-11-17 起）。分派器交給哪裡做，拿到的都是同一版 HeyGears 模型。
-- `heygears_v1` 是 11-10 以前的 `heygears`，只為了比對暫時保留，之後會拿掉；新的串接請用 `heygears`。
+**不帶 `crown_model`（一般呼叫端的做法）**：小臼齒、大臼齒用 v4 加咬合面紋路（等於 `crown_model=v4&occlusal_detail=1`）；其他牙位照舊用 v3，結果和 2026-12-15 以前完全相同。這些都是預設的一部分，不會發警告。不想要紋路就送 `occlusal_detail=0`。
 
-HeyGears 的 job 像這樣：
+**帶 `crown_model`**：照你指定的模型做，咬合面細節也只看你送的 `occlusal_detail`（不帶＝不補）。指定的模型沒學過那個牙位時用 v3 生成，`warnings` 會註明。
 
-```json
-{"service": "crown",
- "inputs": {"upper_stl_url": "<get_url>", "lower_stl_url": "<get_url>"},
- "params": {"fdi": "36", "crown_model": "heygears", "occlusal_clearance": 0.2, "occlusal_detail": 1}}
-```
+- 嘉義、台中、雲端都是同一版。分派器交給哪裡做，拿到的都一樣。
+- `heygears` 是 `v4` 的舊名，照收、結果和 `v4` 相同；新的串接請用 `v4`。`heygears_v1`（11-10 以前的版本）2026-12-15 下架，送了 job 會 `failed`。
+- 要 12-15 以前的牙冠，送 `crown_model=v3`（不帶 `occlusal_detail`）。
 
-**怎麼確認真的用了 HeyGears 模型**：
+**怎麼確認用了哪個模型**：
 
-- 結果 zip 裡 `manifest.json` 的 `backends.crown.model` 是 `heygears`。前牙等沒學過的牙位是 `default`，同時 `warnings` 有一則 `crown_model: asked for 'heygears', the crown service used 'default'`。
-- 值打錯（例如 `heygear`）時 job 會 `failed`（`input_rejected`），`message` 有 `unknown model 'heygear'; this server has default, heygears, heygears_v1`。
+- 結果 zip 裡 `manifest.json` 的 `backends.crown.model`：`v4`，或 `default`（就是 v3）。`request.applied.crown_model`、`request.applied.occlusal_detail` 是這個 job 要求的模型和紋路；`crown_params.defaulted` 列出哪些是沒送、用預設的。
+- 值打錯（例如 `v5`）時 job 會 `failed`（`input_rejected`），`message` 有 `unknown model 'v5'; this server has default, v4`。
 
-**2026-11-11 新版和舊版比**（第二批 75 例 HeyGears 病例，沒有參與訓練，和 HeyGears 技師的牙冠比；兩版都帶 `occlusal_clearance=0.2&occlusal_detail=1`，同一個病例前後接著送；中位數）：
+**時間**：見下面「v4 和 v3 比」。
 
-| | 舊版（`heygears_v1`） | 新版（`heygears`） |
+**v4 和 v3 比**（75 例沒有參與訓練的病例，和技師設計的牙冠比；一次一個請求；中位數）：
+
+| | v3 | v4（11-03 的前一版） |
 |---|---|---|
-| 形態誤差（去掉大小差異，mm） | 0.182 | 0.180（47/75 例更接近技師） |
-| 咬合面的形態誤差（mm） | 0.218 | 0.214 |
-| 和對咬牙的最近距離（mm） | 0.132 | 0.136 |
-| 咬進對咬牙超過 0.02 mm 的病例 | 11 / 75 | 12 / 75 |
-| 牙冠服務每顆秒數 | — | 比舊版多約 0.5 秒（同一病例相比的中位數） |
-
-- 數字上的差別小；差在看起來：新版的窩溝比較細、比較利，比較像技師的牙冠。我們內部的目視盲評（20 例，看不出是哪一版）新版大多排第一。
-- 新版的咬合面紋路只在帶 `occlusal_detail=1` 時才有（見下一節）；不帶時只換了模型。
-
-**11-03 那一版（現在的 `heygears_v1`）的效果**（同一批 75 例；一次一個請求）：
-
-| | v3 | HeyGears | HeyGears＋0.2 mm |
-|---|---|---|---|
-| 形態誤差（去掉大小差異，mm） | 0.214 | 0.181（少 15%，83% 的病例變好） | 0.181 |
-| 咬進對咬牙的病例 | 36 / 75 | 30 / 75 | 10 / 75 |
-| 牙冠服務每顆秒數 | 2.61 | 2.48 | 2.85 |
+| 形態誤差（去掉大小差異，mm） | 0.214 | 0.181（少 15%，83% 的病例變好） |
+| 咬進對咬牙的病例 | 36 / 75 | 30 / 75 |
 
 - 形態差最多的是鄰接面（0.182 → 0.148 mm）、咬合面（0.252 → 0.215 mm）、頰舌面（0.185 → 0.161 mm）。
-- 近心鄰接區的高度補上和 HeyGears 之間 77% 的差距；頰舌側外形的凸出量這批沒有改善。
+- 現在的 v4（11-11 版）和這個前一版比，形態誤差 0.182 → 0.180（47/75 例更接近技師）、咬合面 0.218 → 0.214；差在看起來：窩溝比較細、比較利，比較像技師的牙冠。我們內部的目視盲評（20 例，看不出是哪一版）大多排第一。
 
 ## 咬合面細節：`occlusal_detail`
 
-模型生成的牙冠，咬合面最細的起伏（例如窩溝底的 V 形）比技師設計的平滑。`occlusal_detail=1` 讓牙冠服務在生成後把它補回來。做法看牙冠模型：
+模型生成的牙冠，咬合面最細的起伏（例如窩溝底的 V 形）比技師設計的平滑。`occlusal_detail` 讓牙冠服務在生成後把它補回來。**不帶 `crown_model` 時預設就有（`1`）**；帶了 `crown_model` 時要自己送。做法看牙冠模型：
 
-| | v3、`heygears_v1` | `heygears`（2026-11-11 起） |
+| | v3 | v4 |
 |---|---|---|
-| 做什麼 | 沿窩溝、窩往下挖深；挖多少，依技師牙冠量出的「模型平均磨掉多少」 | 換上 HeyGears 咬合面紋路：從 HeyGears 技師的牙冠學來，窩溝更細、更利；可升可降 |
+| 做什麼 | 沿窩溝、窩往下挖深；挖多少，依技師牙冠量出的「模型平均磨掉多少」 | 換上咬合面紋路：從技師的牙冠學來，窩溝更細、更利；可升可降 |
 | 不動的地方 | 牙尖、接觸點、外壁、邊緣。只往下挖，所以不會更靠近對咬牙 | 外壁、邊緣。升高的地方不會碰到對咬牙（但可能吃掉一點 `occlusal_clearance` 留的間隙），往下離支台齒至少留 0.5 mm |
-| 牙位 | 小臼齒、大臼齒（牙位第二碼 4–7） | 同左，但**下顎第一小臼齒（34、44）還沒有紋路範本，不加**，`warnings` 會註明 |
+| 牙位 | 小臼齒、大臼齒（牙位第二碼 4–7） | 同左，但**下顎第一小臼齒（34、44）還沒有紋路範本，不加** |
 | 值 | `1`＝量出來的強度；可給 0–2（`0.5` 挖一半深、`2` 挖兩倍深） | 大於 0 就加上同樣的紋路，數值不影響強度 |
 | 時間 | 每顆約多 0.1 秒 | 每顆約多 0.4 秒（只用 CPU） |
 
-- 不適用的牙位照常生成、不補，`warnings` 會註明。`0` 或不帶＝不補；超出 0–2 或不是數字，job 會 `failed`（`input_rejected`）。
-- 嘉義、台中、雲端都有（台中 2026-11-17 起）。
+- `0`＝不補；超出 0–2 或不是數字，job 會 `failed`（`input_rejected`）。
+- 不適用的牙位照常生成、不補。你自己送了 `occlusal_detail` 時，`warnings` 會註明；用預設時不註明。
 
 **怎麼確認有補**：
 
 - 結果 zip 裡 `manifest.json` 的 `backends.crown.occlusal_detail` 是 `applied`。`backends.crown.occlusal_detail_info`：
-  - v3、`heygears_v1`：`deepest_mm`（最深挖了幾 mm）、`mean_mm`（平均）、`moved`（動了幾個頂點）、`seconds`。
-  - `heygears`：`method` 是 `texture`；`dz_max`、`dz_min`（最多升高、降低幾 mm）、`dz_mean_abs`（平均移動）、`seconds`。
-- 不是 `applied` 時 `warnings` 會有一則 `occlusal_detail: …`：`skipped: FDI 13 (premolars and molars only)` 是牙位不適用；`skipped: no template for L4` 是 `heygears` 在下顎第一小臼齒沒有紋路範本；`failed: …` 是處理失敗，回傳模型原本的牙冠，job 仍然成功。
+  - v3：`deepest_mm`（最深挖了幾 mm）、`mean_mm`（平均）、`moved`（動了幾個頂點）、`seconds`。
+  - v4：`method` 是 `texture`；`dz_max`、`dz_min`（最多升高、降低幾 mm）、`dz_mean_abs`（平均移動）、`seconds`。
+- 其他值：`skipped: FDI 13 (premolars and molars only)` 是牙位不適用；`skipped: no template for L4` 是 v4 在下顎第一小臼齒沒有紋路範本；`failed: …` 是處理失敗，回傳模型原本的牙冠，job 仍然成功，`warnings` 會註明。
 
-**`heygears` 的紋路效果**（第二批 75 例，73 例有範本；除以技師牙冠的值，1＝和技師一樣；中位數）：
+**v4 紋路的效果**（75 例，73 例有範本；除以技師牙冠的值，1＝和技師一樣；中位數）：
 
 - 窩溝寬度 1.10 倍、窩溝深度 1.10 倍、銳利度 0.90、窩溝總長 0.75。
 - 咬合面的形態誤差沒有變差；技師那種很細的副溝還是補不齊（窩溝總長只到技師的 75%）。
-- 和對咬牙的距離見上一節的新舊版比較：帶 `occlusal_clearance=0.2` 時，最近距離中位 0.136 mm。
 
-**v3、`heygears_v1` 的挖深效果**（同一批 75 例，和 HeyGears 技師的牙冠比；一次一個請求；中位數）：
-
-| | HeyGears（v1）＋0.2 mm | 加 `occlusal_detail=1` | 技師 |
-|---|---|---|---|
-| 咬合面起伏（mm，越大越銳利） | 0.123 | 0.139（74/75 例變銳利） | 0.157 |
-| 窩溝深度（mm） | 0.986 | 1.078 | 1.107 |
-| 牙尖斜度 | 18.1° | 19.1° | 21.3° |
-| 形態誤差（去掉大小差異，mm） | 0.181 | 0.182（47/75 例更接近技師） | — |
-
-- v3 也一樣：起伏 0.132 → 0.148，形態不變。
-- 看起來是「窩溝清楚一點」，不是大改；技師那種很細的副溝補不出來。
-- 逐頂點量，沒有任何一顆更靠近對咬牙；移動量平均 0.04 mm，最深約 0.19 mm。
+**v3 挖深的效果**（同一批 75 例）：咬合面起伏 0.132 → 0.148 mm（越大越銳利），形態不變；逐頂點量，沒有任何一顆更靠近對咬牙。
 
 ## 無支台齒與支台齒
 
@@ -464,12 +437,12 @@ HeyGears 的 job 像這樣：
 
 回傳的牙冠和 margin 都在**你送來的口掃的座標系**，不必另外轉換（`auto_orient=false` 時就是你轉過的座標）。
 
-外壁偶爾分離不出來（第二批 75 例 HeyGears 病例：v3 2 例、HeyGears 1 例，不同病例）。這時 `crown.ply` 是**封閉的整顆牙冠**，`warnings` 有一則 `requested shell=outer but received shell=full; …`，貼合鄰牙（`contact_fit`）也會跳過並另有一則警告。請用這兩則警告判斷，不要假設 `crown.ply` 一定有開口。
+外壁偶爾分離不出來（75 例測試病例：v3 2 例、v4 1 例，不同病例）。這時 `crown.ply` 是**封閉的整顆牙冠**，`warnings` 有一則 `requested shell=outer but received shell=full; …`，貼合鄰牙（`contact_fit`）也會跳過並另有一則警告。請用這兩則警告判斷，不要假設 `crown.ply` 一定有開口。
 
 `manifest.json` 裡值得讀的欄位：
 
-- `backends.crown.model`：實際用的牙冠模型（`default`、`heygears` 或 `heygears_v1`）。
-- `crown_params`：送給牙冠服務的參數（含 `model`、`occlusal_clearance`、`occlusal_detail`）。
+- `backends.crown.model`：實際用的牙冠模型（`v4`，或 `default`＝v3）。
+- `crown_params`：送給牙冠服務的參數（含 `model`、`occlusal_clearance`、`occlusal_detail`）；`defaulted` 列出沒送、用預設的那幾個（2026-12-15 起）。
 - `backends.crown.occlusal_detail`、`occlusal_detail_info`：只有帶了 `occlusal_detail` 才有；有沒有補、補了多少（見「咬合面細節」）。
 - `backends.crown.antagonist_relief`：大於 0 表示備牙的咬合空間不夠，服務把對咬往外移了這麼多 mm 才做得出牙冠，`warnings` 也會說明；這種牙冠的咬合要另外處理。
 - `backends.crown.antagonist`：單顎時用的對咬替身。
@@ -586,9 +559,8 @@ teeth = suggested                            # 換成使用者確認過的清單
 # 3. 沒有 margin 的牙一筆做完
 s = run({"mode": "crown", "job_id": "case123-crowns",
          "inputs": {"upper_stl_url": upper, "lower_stl_url": lower},
-         "params": {"fdi": teeth, "all_tooth_numbers": ",".join(teeth),
-                    "crown_model": "heygears", "occlusal_clearance": 0.2,
-                    "occlusal_detail": 1}})  # 不要 HeyGears：拿掉後三個
+         "params": {"fdi": teeth, "all_tooth_numbers": ",".join(teeth)}})
+#   不帶 crown_model：後牙 v4＋咬合面紋路、其他牙位 v3（預設）；要 12-15 以前的牙冠加 "crown_model": "v3"
 if s["status"] == "succeeded":
     zf = result_zip(s)
     for c in json.loads(zf.read("crowns.json"))["crowns"]:
@@ -605,12 +577,11 @@ delete(s)
 s = run({"mode": "crown", "job_id": "case123-26-edit",
          "inputs": {"upper_stl_url": upper, "lower_stl_url": lower,
                     "margin_pts": open("margin_26.pts").read()},
-         "params": {"fdi": "26", "crown_model": "heygears", "occlusal_clearance": 0.2,
-                    "occlusal_detail": 1}})
+         "params": {"fdi": "26"}})
 if s["status"] == "succeeded":
     zf = result_zip(s)                                    # 一顆一筆：檔案在 zip 最上層
     crown = json.loads(zf.read("manifest.json"))["backends"]["crown"]
-    print("crown model:", crown.get("model"))              # 後牙應該是 heygears；前牙等是 default
+    print("crown model:", crown.get("model"))              # 後牙應該是 v4；前牙等是 default（v3）
     print("occlusal detail:", crown.get("occlusal_detail"))   # 後牙應該是 applied（34、44 是 skipped: no template for L4）
     open("crown_26_edit.ply", "wb").write(zf.read("crown.ply"))
 delete(s)
