@@ -16,10 +16,11 @@ import { buildSmoothAbutmentGeometry } from './smoothLoft';
 
 /**
  * The PEEK crown's lower part, built in this browser: the outer shell from ezai-pipeline has
- * its rim fitted to the margin, then is lofted down onto the interface at the implant -- the
- * way AIrDesign does it (AbutmentLoft.js, copied from airdental: 「AIrDesign 原版」), or
- * smooth from 0.8 mm above the margin (smoothLoft.js: 「新版」). The custom abutment's stump
- * goes the same way, the smooth loft starting from its rim.
+ * its rim fitted to the margin, then is lofted down onto the interface at the implant, smooth
+ * from 0.8 mm above the margin (smoothLoft.js: 「新版」). The custom abutment's stump goes the
+ * same way, the smooth loft starting from its rim. Only when the smooth loft cannot build does
+ * AIrDesign's (AbutmentLoft.js, copied from airdental: 「AIrDesign 原版」); it is no longer a
+ * choice (user 2026-12-15).
  *
  * Inputs are in the frame of the uploaded scans; so are the outputs.
  */
@@ -145,21 +146,19 @@ const preparePeekCrown = ({ crownGeometry, marginPoints, implant }) => {
 };
 
 /**
- * The lower part on a prepared crown (preparePeekCrown, for the same implant).
+ * The lower part on a prepared crown (preparePeekCrown, for the same implant). The smooth loft
+ * builds it; when it cannot (its error is in record.loft_fallback), AbutmentLoft.js as AIrDesign
+ * has it does.
  * @param {object} options
  * @param {object} options.prepared preparePeekCrown(...).prepared
  * @param {{ center: THREE.Vector3, axis: THREE.Vector3, matrix: THREE.Matrix4 }} options.implant
  * @param {THREE.BufferGeometry} options.interfaceGeometry library coordinates
  * @param {THREE.BufferGeometry|null} options.tibaseGeometry library coordinates, for show
- * @param {{ radial_mm: number, bone_avoid_mm: number, waist_fill?: boolean, waist_bow?: boolean }} options.tissue
- *   waist_fill false: the smooth loft leaves an outward offset's waist at the margin; waist_bow
- *   false: it fills it with a straight line, not the bow
+ * @param {{ radial_mm: number, bone_avoid_mm: number }} options.tissue on the crown shell an
+ *   outward offset's waist at the margin is filled, with the bow (smoothLoft.js waistFill)
  * @param {THREE.BufferGeometry|null} [options.wallInterfaceGeometry] measure the wall
  *   against this interface instead (library coordinates): the cavity a later cut would
  *   make, when the one stitched on is a flat bottom
- * @param {'smooth'|'airdesign'} [options.loft] smoothLoft.js, or AbutmentLoft.js as AIrDesign
- *   has it (the default). When the smooth one cannot build (its error is in
- *   record.loft_fallback), the AIrDesign one does.
  * @param {'cut'|'rim'} [options.smoothFrom] where the smooth loft starts: 'cut' = a crown shell
  *   cut 0.8 mm above its rim (the PEEK step), 'rim' = a stump's rim itself (the custom
  *   abutment: 0.8 mm above it is the shoulder); no waist fill then.
@@ -168,7 +167,7 @@ const preparePeekCrown = ({ crownGeometry, marginPoints, implant }) => {
  *   peek = shell + lower part, base = the interface placed and oriented, solid = the two as
  *   one mesh (the download).
  */
-const buildPeekLower = ({ prepared, implant, interfaceGeometry, tibaseGeometry, tissue, wallInterfaceGeometry = null, loft = 'airdesign', smoothFrom = 'cut' }) => {
+const buildPeekLower = ({ prepared, implant, interfaceGeometry, tibaseGeometry, tissue, wallInterfaceGeometry = null, smoothFrom = 'cut' }) => {
   const startedAt = performance.now();
   const base = interfaceGeometry.clone().applyMatrix4(implant.matrix);
   orientBaseForStitching(base, implant.axis, implant.center);
@@ -176,8 +175,6 @@ const buildPeekLower = ({ prepared, implant, interfaceGeometry, tibaseGeometry, 
   const param = createDefaultAbutmentDesignParam();
   param.tissueOffsets.forEach(offset => { offset.radial = tissue.radial_mm; });
   param.boneAvoid = tissue.bone_avoid_mm;
-  param.waistFill = tissue.waist_fill !== false;
-  param.waistBow = tissue.waist_bow !== false;
 
   const input = { prepared, baseGeometry: base, implantAxis: implant.axis, implantCenter: implant.center, param };
   let geometry = null;
@@ -185,11 +182,9 @@ const buildPeekLower = ({ prepared, implant, interfaceGeometry, tibaseGeometry, 
   let smooth = null;
   let fallback = null;
   let smoothBase = null;
-  if (loft === 'smooth') {
-    const out = buildSmoothAbutmentGeometry({ ...input, fromRim: smoothFrom === 'rim' });
-    if (out.geometry) [geometry, smooth, smoothBase] = [out.geometry, out.record, out.base];
-    else fallback = out.error;
-  }
+  const out = buildSmoothAbutmentGeometry({ ...input, fromRim: smoothFrom === 'rim' });
+  if (out.geometry) [geometry, smooth, smoothBase] = [out.geometry, out.record, out.base];
+  else fallback = out.error;
   if (!geometry) ({ geometry, error } = buildAbutmentGeometry(input));
   if (!geometry) return { error: describeError(error) };
   const loftMs = performance.now() - startedAt;

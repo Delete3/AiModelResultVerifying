@@ -61,7 +61,7 @@ class PeekBuilder {
   place(params) {
     if (!this.job) return null;
     const { axis, source } = chooseAxis(params, this.job.axis);
-    return placeImplant(this.job.site, params, axis, { axisSource: source, position: params.position ?? 'margin' });
+    return placeImplant(this.job.site, params, axis, { axisSource: source });
   }
 
   /**
@@ -99,9 +99,8 @@ class PeekBuilder {
       implant,
       interfaceGeometry: base.interface,
       tibaseGeometry: base.tibase,
-      tissue: { radial_mm: params.radial_mm, bone_avoid_mm: params.bone_avoid_mm, waist_fill: params.waist_fill !== false, waist_bow: params.waist_bow !== false },
+      tissue: { radial_mm: params.radial_mm, bone_avoid_mm: params.bone_avoid_mm },
       wallInterfaceGeometry,
-      loft: params.loft ?? 'smooth',
     });
     // Library parts are cached for the next build; the generic ones are made per build.
     if (generic) {

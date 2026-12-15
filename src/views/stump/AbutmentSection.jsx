@@ -34,7 +34,7 @@ const libraryOptions = index => (index?.systems ?? []).map(system => ({
  * The last step of 「支台齒」 on the 牙冠設計 tab: a custom abutment, built in this browser from the job's
  * stump the way EZCAD's abutment design builds one -- the stump down to the margin, the
  * emergence lofted from the margin to the implant interface (smoothLoft.js from the stump's
- * rim, or AIrDesign's AbutmentLoft.js), the interface stitched on (abutmentBuilder.js). The
+ * rim; AIrDesign's AbutmentLoft.js only when it cannot build), the interface stitched on (abutmentBuilder.js). The
  * implant's axis and position are chosen as on the PEEK step (ImplantAxisChoice.jsx): by
  * default the stump's insertion axis, under the margin's centre, the depth from the scan's
  * soft-tissue tunnel. Every change rebuilds it.
@@ -113,7 +113,7 @@ const AbutmentSection = ({
       message='照 EZCAD 的 abutment design：上半部（支台齒）→ 穿齦段 → 縫到 interface'
       description={<>
         上半部就是上面生成的支台齒（到 margin 的肩台為止）；從支台齒的邊往下放樣到植體 interface，再和 interface 縫成一個實體。
-        「新版」和 PEEK abut 的新版同一套（支台齒的邊不切開、不移動，只沿邊抹平約 0.03 mm 的鋸齒），「AIrDesign 原版」是 airdental 的 <code>AbutmentLoft.js</code>。
+        放樣和 PEEK abut 的新版同一套（支台齒的邊不切開、不移動，只沿邊抹平約 0.03 mm 的鋸齒）；新版建不出來時才改用 airdental 的 <code>AbutmentLoft.js</code>（AIrDesign 原版），結果標籤會變橘色。
         <b>沒有 scan body</b>：植體軸、位置和 PEEK abut 一樣，預設是支台齒的插入方向、margin 中心，深度從口掃的軟組織隧道估計，都可以改。只供看效果，不能拿去製作。
       </>}
     />
@@ -182,21 +182,10 @@ const AbutmentSection = ({
       walls={[wallTag, chimneyTag]}
       busy={busy}
     >
-      深度是植體平台沿上面選的植體軸向在 margin 中心下方多少，自動＝從口掃的軟組織隧道估計（兩種位置都一樣）。
-      偏移以上面選的位置為起點，近心、頰側為正；傾斜是從上面選的植體軸向再傾斜（±30°，角度支台齒），要更斜就用「植體軸設為目前視角」（不受 ±30° 限制）。
+      深度是植體平台沿上面選的植體軸向在 margin 中心下方多少，自動＝從口掃的軟組織隧道估計。
+      偏移以 margin 中心為起點，近心、頰側為正；傾斜是從上面選的植體軸向再傾斜（±30°，角度支台齒），要更斜就用「植體軸設為目前視角」（不受 ±30° 限制）。
       剖面連口掃一起切（不然鄰牙和牙齦會擋住切面），margin 線不切；切面沒有封口，看到的是另一面的內壁。
     </ImplantAdjustBlock>
-
-    <div className='peek-group-title'>放樣</div>
-    <Radio.Group
-      value={params.loft ?? 'smooth'}
-      onChange={e => set('loft', e.target.value)}
-      disabled={disabled}
-      options={[
-        { label: '新版（平順）', value: 'smooth' },
-        { label: 'AIrDesign 原版', value: 'airdesign' },
-      ]}
-    />
 
     <div className='peek-group-title'>穿齦段（EZCAD 的 tissue）</div>
     {slider('radial_mm', '整體外擴（+）／內縮（−）', { '-1': '−1', 0: '0', 3: '+3' })}
@@ -229,8 +218,7 @@ const AbutmentSection = ({
         </Tag>
         <Tag>植體深度 {fmt(placement.depth_mm)} mm · {SOURCE_LABEL[placement.depth_source] ?? placement.depth_source}</Tag>
         <Tag>
-          {placement.position === 'margin' ? '從 margin 中心' : '從隧道'}
-          {' '}近遠心 {fmt(placement.offset_md_mm)} · 頰舌 {fmt(placement.offset_bl_mm)} mm
+          從 margin 中心 近遠心 {fmt(placement.offset_md_mm)} · 頰舌 {fmt(placement.offset_bl_mm)} mm
         </Tag>
         <Tag>{state.baseLabel}</Tag>
         {state.generic && !state.cavity && <Tag color='blue'>未挖鈦基座孔</Tag>}

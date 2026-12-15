@@ -43,13 +43,14 @@ const chimneyWall = (abutment, interfaceGeometry, tibaseGeometry, implant) => {
  *   upper part   the job's stump (the library stump, or the crown cut back): EZCAD's cap,
  *                taper, fillet and shoulder down to the abutment margin;
  *   emergence    lofted from that margin down to the implant interface (EZCAD's
- *                LoftSur_AbutmentTissue; here smoothLoft.js from the stump's rim, 「新版」, or
- *                airdental's AbutmentLoft.js, 「AIrDesign 原版」, as the PEEK step's lower part),
+ *                LoftSur_AbutmentTissue; here smoothLoft.js from the stump's rim, 「新版」,
+ *                airdental's AbutmentLoft.js, 「AIrDesign 原版」, only when it cannot build, as
+ *                the PEEK step's lower part),
  *                with its overall flare and bone avoidance;
  *   interface    the library part (or a generic placeholder), stitched to the emergence.
  *
- * No scan body: the implant stands where the PEEK step puts it (peekParams.js axis_mode,
- * position) -- by default on the stump's insertion axis (the one the job was built along: the
+ * No scan body: the implant stands where the PEEK step puts it (peekParams.js axis_mode) -- by
+ * default on the stump's insertion axis (the one the job was built along: the
  * camera's, a caller's, or the natural lean), under the margin's centre, its platform at the
  * depth of the scan's soft-tissue tunnel; every value can be overridden, and the tilts lean the
  * implant away from that axis (an implant not coaxial with the abutment).
@@ -105,7 +106,7 @@ class AbutmentBuilder {
   place(params) {
     if (!this.job) return null;
     const { axis, source } = chooseImplantAxis(params, this.job.axis);
-    return placeImplant(this.job.site, params, axis, { axisSource: source, position: params.position ?? 'margin' });
+    return placeImplant(this.job.site, params, axis, { axisSource: source });
   }
 
   /**
@@ -143,7 +144,6 @@ class AbutmentBuilder {
       tibaseGeometry: base.tibase,
       tissue: { radial_mm: params.radial_mm, bone_avoid_mm: params.bone_avoid_mm },
       wallInterfaceGeometry,
-      loft: params.loft ?? 'smooth',
       smoothFrom: 'rim',
     });
     if (generic) {

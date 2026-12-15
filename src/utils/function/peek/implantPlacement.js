@@ -5,10 +5,11 @@ import * as THREE from 'three';
  *
  * The AIrDesign caller gets the implant from its scan-body registration and builds the PEEK
  * crown's lower part on it. This viewer has no scan body, so it stands one in: the platform
- * below the margin ring, along the job's occlusal axis, at the bottom of the soft-tissue
- * tunnel when the scan shows one. Every value can be overridden; the axis can be another one
- * (an insertion direction, the camera's), and the platform can sit under the margin's centre
- * instead of the tunnel's bottom (the PEEK step's default since 2026-12-01).
+ * under the margin's centre, along the job's occlusal axis, as deep as the bottom of the
+ * soft-tissue tunnel when the scan shows one. Every value can be overridden, and the axis can be
+ * another one (an insertion direction, the camera's). The platform used to be put across the axis
+ * at the tunnel's bottom too; under the margin's centre has been the default since 2026-12-01 and
+ * the only way since 2026-12-15 (user).
  *
  * Ported from ezai-pipeline app/peek_lower.py (site_axes, tunnel, placement), which did this
  * on the server until 2026-10-06. Two things changed with the move: the depth is now the
@@ -21,8 +22,8 @@ import * as THREE from 'three';
  */
 
 const PLACEMENT_DEFAULTS = {
-  depth_mm: null, // platform below the ring centroid; null = from the tunnel
-  offset_md_mm: null, // platform centre, mesial +; null = from the tunnel
+  depth_mm: null, // platform below the margin's centre; null = from the tunnel
+  offset_md_mm: null, // platform centre from the margin's, mesial +; null = 0
   offset_bl_mm: null, // buccal +
   tilt_md_deg: 0, // implant axis leaning mesially (+) / distally (-)
   tilt_bl_deg: 0, // buccally (+) / lingually (-)
@@ -34,12 +35,11 @@ const PLACEMENT_RANGES = {
   tilt_md_deg: [-30, 30],
   tilt_bl_deg: [-30, 30],
 };
-// Auto placement is held to these whatever the tunnel says: a scanner rarely sees the true
-// bottom of a narrow tunnel, and a wildly off-centre estimate is more likely noise.
+// Auto depth is held to this whatever the tunnel says: a scanner rarely sees the true bottom of
+// a narrow tunnel.
 const AUTO_DEPTH_RANGE = [1.5, 6.0];
 // A bone-level platform about 3 mm below the gingival margin.
 const AUTO_DEPTH_FALLBACK = 3.0;
-const AUTO_OFFSET_LIMIT = 2.0;
 // The neighbour band for the arch tangent ends here; nothing further out is looked at.
 const BAND_OUTER_MM = 16;
 const RING_SAMPLES = 256;
@@ -213,6 +213,8 @@ const areaCentroid = (ring, axis) => {
 };
 
 /**
+ * The implant platform under the margin's centre (its area centroid seen along the axis) plus the
+ * offsets, as deep as the soft-tissue tunnel's bottom unless the depth is given.
  * @param {ReturnType<typeof measureSite>} site
  * @param {object} params PLACEMENT_DEFAULTS with the user's overrides
  * @param {THREE.Vector3|number[]|null} [axisOriginal] the axis to stand the implant on instead
@@ -222,9 +224,6 @@ const areaCentroid = (ring, axis) => {
  * @param {object} [options]
  * @param {string} [options.axisSource] what axisOriginal is, for the record (default
  *   'insertion'; 'occlusal' without one)
- * @param {'tunnel'|'margin'} [options.position] where the platform is across the axis while
- *   the offsets are auto: under the bottom of the soft-tissue tunnel, or under the margin's
- *   centre (its area centroid seen along the axis). The depth comes from the tunnel either way.
  * @returns {{ center: THREE.Vector3, axis: THREE.Vector3, matrix: THREE.Matrix4, frame: object, record: object }}
  *   center = the implant platform, axis = toward the occlusal side, matrix = library part
  *   frame (platform at the origin, occlusal +Z) to the uploaded frame; frame = { base, md, bl },
@@ -234,7 +233,7 @@ const areaCentroid = (ring, axis) => {
  *   offset_bl_mm by d·bl and depth_mm by -d·base; an implant axis a has
  *   tan(tilt_md) = a·md / a·base and tan(tilt_bl) = a·bl / a·base.
  */
-const placeImplant = (site, params, axisOriginal = null, { axisSource = null, position = 'tunnel' } = {}) => {
+const placeImplant = (site, params, axisOriginal = null, { axisSource = null } = {}) => {
   const { back, up, md, bl, tunnel } = site;
   const clamp = (value, [low, high]) => Math.min(high, Math.max(low, value));
 
@@ -251,15 +250,12 @@ const placeImplant = (site, params, axisOriginal = null, { axisSource = null, po
   if (params.depth_mm != null) [depth, depthSource] = [params.depth_mm, 'caller'];
   else if (tunnel) [depth, depthSource] = [clamp(tunnel.depth_mm, AUTO_DEPTH_RANGE), 'tunnel'];
   else [depth, depthSource] = [AUTO_DEPTH_FALLBACK, 'default'];
-  const fromMargin = position === 'margin';
-  const reference = fromMargin ? areaCentroid(site.ring, base) : site.centre.clone();
+  const reference = areaCentroid(site.ring, base);
   const offsets = {};
   const sources = {};
   for (const key of ['offset_md_mm', 'offset_bl_mm']) {
     if (params[key] != null) [offsets[key], sources[key]] = [params[key], 'caller'];
-    else if (fromMargin) [offsets[key], sources[key]] = [0, 'margin'];
-    else if (tunnel) [offsets[key], sources[key]] = [clamp(tunnel[key], [-AUTO_OFFSET_LIMIT, AUTO_OFFSET_LIMIT]), 'tunnel'];
-    else [offsets[key], sources[key]] = [0, 'default'];
+    else [offsets[key], sources[key]] = [0, 'margin'];
   }
 
   const rad = THREE.MathUtils.degToRad;
@@ -278,7 +274,7 @@ const placeImplant = (site, params, axisOriginal = null, { axisSource = null, po
   const toCanonical = new THREE.Matrix4().makeBasis(xC, yC, axisC).setPosition(centerC);
   const toOriginal = new THREE.Matrix4().setFromMatrix3(back);
 
-  // Where the tunnel puts the platform across the axis, against the margin's centre.
+  // How far the tunnel's bottom is across the axis from the margin's centre (for the panel).
   const tunnelOff = tunnel
     ? site.centre.clone().addScaledVector(md, tunnel.offset_md_mm).addScaledVector(bl, tunnel.offset_bl_mm)
       .sub(areaCentroid(site.ring, base)).projectOnPlane(base).length()
@@ -298,7 +294,6 @@ const placeImplant = (site, params, axisOriginal = null, { axisSource = null, po
       depth_source: depthSource,
       ...offsets,
       offset_sources: sources,
-      position: fromMargin ? 'margin' : 'tunnel',
       tunnel_from_margin_centre_mm: tunnelOff,
       tilt_md_deg: params.tilt_md_deg,
       tilt_bl_deg: params.tilt_bl_deg,
@@ -316,8 +311,8 @@ const placeImplant = (site, params, axisOriginal = null, { axisSource = null, po
 
 /**
  * The axis the implant stands on, from step 6's choice (peekParams.js axis_mode; the PEEK crown and
- * the custom abutment alike): the job's insertion axis (the stump's) when asked for (or, in
- * 'auto', when the job has one), the given vector, or the occlusal direction (axis null).
+ * the custom abutment alike): in 'auto' the job's insertion axis (the stump's) when it has one,
+ * in 'custom' the given vector, else the occlusal direction (axis null).
  * @param {object} params axis_mode, axis_vector, axis_vector_from
  * @param {THREE.Vector3|number[]|null} jobAxis
  * @returns {{ axis: THREE.Vector3|number[]|null, source: 'job'|'custom'|'view'|'occlusal' }}
@@ -327,7 +322,7 @@ const chooseImplantAxis = (params, jobAxis) => {
   if (mode === 'custom' && params.axis_vector?.length === 3) {
     return { axis: params.axis_vector, source: params.axis_vector_from === 'view' ? 'view' : 'custom' };
   }
-  if ((mode === 'auto' || mode === 'job') && jobAxis) return { axis: jobAxis, source: 'job' };
+  if (mode === 'auto' && jobAxis) return { axis: jobAxis, source: 'job' };
   return { axis: null, source: 'occlusal' };
 };
 

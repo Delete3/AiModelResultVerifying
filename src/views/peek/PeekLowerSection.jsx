@@ -38,10 +38,10 @@ const libraryOptions = index => (index?.systems ?? []).map(system => ({
 
 /**
  * The last step of PEEK abut on the 牙冠設計 tab: the PEEK crown's lower part, built in this browser from the
- * outer shell the service returned, with a smoother loft than AIrDesign's (smoothLoft.js) or
- * AIrDesign's own (AbutmentLoft.js). The implant stands on the job's insertion axis, the
- * occlusal direction or one given here, under the margin's centre or the soft-tissue tunnel
- * (no scan body here), and the titanium base is either a generic placeholder or a part from
+ * outer shell the service returned, with a smoother loft than AIrDesign's (smoothLoft.js; AIrDesign's
+ * own, AbutmentLoft.js, only when it cannot build). The implant stands on the job's insertion
+ * axis, the occlusal direction or one given here, under the margin's centre (no scan body
+ * here), and the titanium base is either a generic placeholder or a part from
  * the implant library when this instance has one. Every change rebuilds it; a change to the
  * implant position re-fits the shell too. The implant is moved as in 「支台齒」 step 6
  * (ImplantAdjustBlock.jsx, useImplantAdjust.js): dragged on screen, nudged, set from the view,
@@ -117,8 +117,8 @@ const PeekLowerSection = ({
       showIcon
       message='pipeline 只回外壁；下半部在這裡建置'
       description={<>
-        「新版」從 margin 上方 0.8 mm 起重新放樣到鈦基座介面，接合處與底部比較平順；下緣往平順的輪廓靠，可能偏離 margin 約 0.2–0.3 mm；
-        「AIrDesign 原版」是 airdental 的 <code>AbutmentLoft.js</code>（外壁下緣對齊 margin 再放樣）。
+        從 margin 上方 0.8 mm 起重新放樣到鈦基座介面（新版），接合處與底部比較平順；下緣往平順的輪廓靠，可能偏離 margin 約 0.2–0.3 mm。
+        新版建不出來時才改用 airdental 的 <code>AbutmentLoft.js</code>（AIrDesign 原版：外壁下緣對齊 margin 再放樣），結果標籤會變橘色。
         這裡沒有 scan body，<b>植體位置是估計的</b>；鈦基座可用通用的佔位尺寸，或模型庫的零件。只供看效果，不能拿去製作。
       </>}
     />
@@ -181,45 +181,16 @@ const PeekLowerSection = ({
       walls={[wallTag]}
       busy={busy}
     >
-      深度是植體平台沿上面選的植體軸向在 margin 中心下方多少，自動＝從口掃的軟組織隧道估計（兩種位置都一樣）。
-      偏移以上面選的位置為起點，近心、頰側為正；傾斜是從上面選的植體軸向再傾斜（±30°），要更斜就用「植體軸設為目前視角」（不受 ±30° 限制）。
+      深度是植體平台沿上面選的植體軸向在 margin 中心下方多少，自動＝從口掃的軟組織隧道估計。
+      偏移以 margin 中心為起點，近心、頰側為正；傾斜是從上面選的植體軸向再傾斜（±30°），要更斜就用「植體軸設為目前視角」（不受 ±30° 限制）。
       剖面連口掃一起切，margin 線不切；切面沒有封口，看到的是另一面的內壁。改植體位置要重新對齊外壁，重建多 0.3–1 秒。
     </ImplantAdjustBlock>
 
-    <div className='peek-group-title'>放樣</div>
-    <Radio.Group
-      value={params.loft ?? 'smooth'}
-      onChange={e => set('loft', e.target.value)}
-      disabled={disabled}
-      options={[
-        { label: '新版（平順）', value: 'smooth' },
-        { label: 'AIrDesign 原版', value: 'airdesign' },
-      ]}
-    />
-
     <div className='peek-group-title'>穿齦段（對應 AIrDesign 的 Abutment 設計）</div>
     {slider('radial_mm', '整體外擴（+）／內縮（−）', { '-1': '−1', 0: '0', 3: '+3' })}
-    <Checkbox
-      checked={params.waist_fill !== false}
-      onChange={e => set('waist_fill', e.target.checked)}
-      disabled={disabled || (params.loft ?? 'smooth') !== 'smooth'}
-    >
-      外擴時順接到外壁（margin 不留腰身）
-    </Checkbox>
-    <Radio.Group
-      value={params.waist_bow === false ? 'line' : 'bow'}
-      onChange={e => set('waist_bow', e.target.value === 'bow')}
-      disabled={disabled || (params.loft ?? 'smooth') !== 'smooth' || params.waist_fill === false}
-      options={[
-        { label: '弧線（兩端相切）', value: 'bow' },
-        { label: '直線', value: 'line' },
-      ]}
-      style={{ marginTop: 4 }}
-    />
     <p className='panel-note'>
-      只有新版放樣。外擴時，從穿齦段鼓起處接到牙冠外壁，margin 附近的外壁跟著往外補，輪廓不再在 margin 凹一圈；margin 那一圈會跟著往外移。
-      弧線＝像一條有彈性的條子，兩端順著鼓起處和外壁，中間往外鼓（比直線多補一些）；直線＝拉直，兩端會有轉角。
-      不勾＝只有 margin 下方外擴（AIrDesign 的做法）。
+      外擴時，從穿齦段鼓起處以弧線接到牙冠外壁（兩端相切，像一條有彈性的條子），margin 附近的外壁跟著往外補，
+      輪廓不在 margin 凹一圈；margin 那一圈會跟著往外移。
     </p>
     {slider('bone_avoid_mm', 'Bone avoidance（介面上方直上）', { 0: '0', 2: '2' })}
     <p className='panel-note'>
@@ -249,8 +220,7 @@ const PeekLowerSection = ({
         </Tag>
         <Tag>植體深度 {fmt(placement.depth_mm)} mm · {SOURCE_LABEL[placement.depth_source] ?? placement.depth_source}</Tag>
         <Tag>
-          {placement.position === 'margin' ? '從 margin 中心' : '從隧道'}
-          {' '}近遠心 {fmt(placement.offset_md_mm)} · 頰舌 {fmt(placement.offset_bl_mm)} mm
+          從 margin 中心 近遠心 {fmt(placement.offset_md_mm)} · 頰舌 {fmt(placement.offset_bl_mm)} mm
         </Tag>
         <Tag>{state.baseLabel}</Tag>
         {state.generic && !state.cavity && <Tag color='blue'>未挖鈦基座孔</Tag>}
