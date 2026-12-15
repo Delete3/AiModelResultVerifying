@@ -2097,6 +2097,12 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
       start: fromRim ? 'rim' : 'cut',
       columns: columnCount,
       rows: upperRows + lowerRows + collarRows,
+      // The rows below the margin, for a caller that moves them (airdental's tissue controls
+      // dragged one by one, peekLoft.js): lower row r (1 below the margin ... lower_rows - 1 above
+      // the collar or the interface, r / lower_rows of the way down each profile) is the vertices
+      // lower_start + (r - 1) * columns + c, column c in order round the axis.
+      lower_start: lowerRows > 1 ? ringStarts[upperRows] : null,
+      lower_rows: lowerRows,
       j_height_mm: fromRim ? 0 : J_HEIGHT_MM,
       margin_off_mm: marginOff,
       margin_fair_mm: fairMove,
