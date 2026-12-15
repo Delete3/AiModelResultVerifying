@@ -4,9 +4,9 @@ import { PLACEMENT_DEFAULTS, PLACEMENT_RANGES } from '../../utils/function/peek/
 // The emergence controls AIrDesign's abutment step has, applied all round: its eight
 // tissue control points moved out (+) or in (-) together, and bone avoidance (the lower part
 // rises straight up from the interface this far before it flares). AbutmentLoft.js's
-// CONTROL_MAX_RADIAL and BONE_AVOID_MAX are 3 and 2 mm.
+// CONTROL_MAX_RADIAL and BONE_AVOID_MAX are 3 and 2 mm. Out 0.5 mm by default (user 2026-12-15).
 const TISSUE_DEFAULTS = {
-  radial_mm: 0,
+  radial_mm: 0.5,
   bone_avoid_mm: 0,
 };
 const TISSUE_RANGES = {
