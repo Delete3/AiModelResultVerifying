@@ -2,6 +2,19 @@
 
 最新的一版在最上面。每次 API 更新都會在這裡加一節，並同步更新「API 串接文件」。這裡的 API 是牙冠生成服務：上傳口掃與牙位，回傳牙冠；還沒有支台齒的位置（植體）也能做牙冠外壁（`no_abutment`）或支台齒加牙冠外壁（`mode=stump`）。2026-11-18 起請經 AI 分派器（`https://ai.inteware.com.tw`）呼叫；更早的條目寫的是直連主機的網址（結尾 `/pipeline`），參數名稱和意思兩邊相同。
 
+## 2026-12-15 下午　支台齒可以換參數重建，不重跑 AI（約 2 秒）
+
+`mode: stump` 做完之後，技師要在畫面上調肩台寬、高度、內縮量時，不必再送一筆完整的 job（經分派器約 7 秒，牙冠也會跟著變）。兩站都有（測試站 12:11、正式站 13:52 起）。
+
+- **怎麼送**：一樣是 `mode: stump`，`inputs` 只放 `rebuild_from: "job:<上一筆的 job_id>"`，`params` 放 `fdi` 和要改的支台齒參數。服務拿上一筆的結果重做支台齒，**不重跑 AI，牙冠和上一筆逐位元組相同**。
+- **可以改的**：`stump_shoulder_mm`；`library` 的 `stump_height_mm`；`cutback` 的 `cutback_mm`、`cutback_occlusal_mm`；`outputs`（`stump,crown` 或 `stump`）。沒送的照上一筆。
+- **不能改的**（口掃、margin、牙冠的參數、`insertion_axis`、`implant_*`、`gingival_depth_*`、換 `stump_shape`）：建單時就回 422，請送新 job。
+- **時間**：經分派器從送出到拿到結果約 2.2 秒（正式站實測：中位數 2.2、p90 2.7；只要支台齒約 2.0）；服務本身約 0.3–0.6 秒。
+- 結果可以再拿來重建；24 小時以後、或結果存在你們那邊時，改用 `inputs.rebuild_from_url`（結果 zip 的網址）。
+- 一般的 job 沒有變：`mode=stump` 結果的 `manifest.json` 的 `stump.rebuild` 多記了重建要用的資料，其他檔和以前相同。
+
+詳見「API 串接文件」的「無支台齒與支台齒」→「換支台齒參數重建」與改接清單第 12 項。
+
 ## 2026-12-15　牙冠預設改成 v4＋咬合面紋路；`heygears` 改名 `v4`，`heygears_v1` 下架
 
 **不帶 `crown_model` 的 job，牙冠會不一樣**：牙冠、PEEK abut 的牙冠外壁、支台齒上的牙冠都一樣。
