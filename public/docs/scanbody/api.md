@@ -1,6 +1,6 @@
 # 掃描桿定位 API 串接說明
 
-文件版本：2026-12-14（第一版：正式站開放 `mode: scanbody`）。每次 API 更新的內容，見同一處的「更新內容」（changelog.md）。
+文件版本：2026-12-16（模型庫 `ezai-20261216`：`O_M_M`、`O_R_M` 也回植體平台位置）。每次 API 更新的內容，見同一處的「更新內容」（changelog.md）。
 
 上傳一份裝了掃描桿的掃描（掃描治具，或口內裝了掃描桿的那一顎），服務找出每支掃描桿：是模型庫裡哪一種、植體平台的位置和軸向。人在畫面上確認後，把位置和軸向送進牙冠設計的 `mode: stump` 做支台齒，取代人工點三點。
 
@@ -17,7 +17,7 @@
 |---|---|---|---|
 | 1 | 使用者在畫面上點三點定出植體 | 先送一筆 `mode: scanbody`（約 1.6 秒），把結果疊在掃描上讓人確認（見「使用流程」） | 畫面上看得到每支掃描桿的模型疊在掃描上，標出種類和狀態 |
 | 2 | 不知道治具上有幾支 | 從工單帶 `params.expected`（植體數量） | 故意送少 1 的 `expected`，出現 `more_than_expected` 警告 |
-| 3 | 每支都當成確定 | 依 `status` 和 `platform` 處理（見「畫面怎麼處理」）：只有 `confirmed` 且 `platform: library` 的可以直接用；其他要人確認或照舊手動三點 | 送一份有 `O_M_M` 或 `O_R_M` 的掃描：該支顯示 `needs_review`、提示手動三點 |
+| 3 | 每支都當成確定 | 依 `status` 和 `platform` 處理（見「畫面怎麼處理」）：只有 `confirmed` 且 `platform: library` 的可以直接用；其他要人確認或照舊手動三點 | 送 `classes` 只給不對的種類（例如治具上是 `01`，送 `"03"`）：那支不會是 `confirmed`（會是 `unknown_class`），畫面標成要確認或手動三點 |
 | 4 | 自動找漏了就只能手動 | 讓使用者在漏掉的掃描桿頂面點一下，送 `params.seed` 只找那一支 | 點一下後補出那一支 |
 | 5 | 三點算出的位置、軸向自己換算 | 確認過的那支，`implant_position`、`implant_axis` 寫成 `"x,y,z"` 直接送進 `mode: stump`（不用轉座標，見「接到支台齒」） | 支台齒 job 的 `manifest.json` 有 `stump.implant`，`stump.axis_source` 是 `implant_axis` |
 | 6 | — | 拿到答案就 `DELETE /v2/jobs/{id}` | job 查不到（404） |
@@ -68,19 +68,19 @@
                             {"class": "02", "fit": 0.71, "score": 0.47}]}],
  "expected": 2, "retried": false,
  "warnings": [],
- "library": "ezai-20261214", "classes": ["01", "02", "03", "04", "O_M_M", "O_R_M"],
+ "library": "ezai-20261216", "classes": ["01", "02", "03", "04", "O_M_M", "O_R_M"],
  "triangles": 1130412, "timing": {"total_s": 1.9}}
 ```
 
 | 欄位 | 說明 |
 |---|---|
 | `scanbodies[]` | 每支一列，照分數高低排 |
-| `class` | 模型庫的種類：`01`（Inteware）、`02`（TDS）、`03`（5Axis）、`04`（5Axis mini）、`O_M_M`、`O_R_M`。植體廠牌、口徑分不出來，請由工單提供 |
+| `class` | 模型庫的種類：`01`（Inteware）、`02`（TDS）、`03`（5Axis）、`04`（5Axis mini）、`O_M_M`（Osstem TS Mini）、`O_R_M`（Osstem TS Regular）。AIrDesign 的 `AdditionalScanbody` 有同樣的模型：`class`＝xml 的 `Path` 去掉 `.stl`。植體廠牌、口徑分不出來，請由工單提供 |
 | `status` | `confirmed`（確定）、`needs_review`（要人確認：兩種很像、形狀更像不在 `classes` 裡的種類，或這種掃描桿的平台位置還沒確認）、`unknown_class`（模型庫裡沒有夠像的） |
-| `platform` | `library`：`implant_position` 就是植體平台中心（`01`–`04`）。`unknown`：位置是模型的原點、**不是平台中心**（`O_M_M`、`O_R_M`），`status` 一律 `needs_review` |
+| `platform` | `library`：`implant_position` 就是植體平台中心（模型庫 `ezai-20261216` 的 6 種都是）。`unknown`：位置是模型的原點、**不是平台中心**，`status` 一律 `needs_review`（模型庫裡平台還沒確認的種類才會這樣，現在沒有） |
 | `implant_position`、`implant_axis` | 植體平台中心（mm）和軸向（單位向量，從植體指向牙冠），掃描的座標 |
 | `model_origin` | 模型原點在掃描上的位置（`platform: library` 時和 `implant_position` 相同） |
-| `transform` | 模型庫的模型到掃描的 4×4 矩陣，畫面上疊模型用 |
+| `transform` | 模型庫的模型到掃描的 4×4 矩陣，畫面上疊模型用。列優先，座標是送上去那份掃描的原始座標。當 AIrDesign 的 `scanbodyData.matrix` 用時：`oriScanStraightenMatrix` × `transform`；THREE 用 `new THREE.Matrix4().set(...transform.flat())`，不要用 `fromArray`（那是行優先） |
 | `fit`、`rms_mm`、`gap`、`scores` | 疊合的好壞、和第二像的差距、最像的 3 種。給人看用，`status` 已經依這些判好 |
 | `warnings` | `{"code", "message"}`，見下表。也列在 job 的 `warnings`（文字） |
 | `library` | 模型庫版本。換模型或平台位置時版本號會變，請和結果一起記下 |
@@ -91,7 +91,7 @@
 | `fewer_than_expected` | 比 `expected` 少 | 提示還有幾支沒找到，請點 `seed` 補 |
 | `more_than_expected` | 比 `expected` 多 | 請使用者刪掉多的 |
 | `not_confirmed` | 有 `needs_review` 或 `unknown_class` | 那幾支要人確認 |
-| `platform_unknown` | 有平台位置還沒確認的種類（`O_M_M`、`O_R_M`） | 那幾支照舊手動三點 |
+| `platform_unknown` | 有平台位置還沒確認的種類（現在的模型庫沒有） | 那幾支照舊手動三點 |
 
 ## 畫面怎麼處理
 
@@ -99,7 +99,7 @@
 |---|---|
 | `confirmed`＋`platform: library` | 疊上模型、標成確定；使用者看過沒問題就可以直接用 |
 | `needs_review`＋`platform: library` | 標成要確認，列出 `scores` 前兩名；使用者選對種類、確認疊合後才用 |
-| `platform: unknown`（`O_M_M`、`O_R_M`） | 可以疊上模型幫忙看位置，但**不要拿 `implant_position` 做支台齒**：照舊手動三點。平台位置確認後我們會更新模型庫（`library` 版本號會變），這兩種就會變成 `library` |
+| `platform: unknown` | 可以疊上模型幫忙看位置，但**不要拿 `implant_position` 做支台齒**：照舊手動三點（現在的模型庫沒有這種種類） |
 | `unknown_class` | 模型庫沒有這種掃描桿：手動三點 |
 | 數量不對、沒找到 | 見上面的警告表 |
 
@@ -116,6 +116,7 @@
 
 - 例外：送 `auto_orient: false`（口掃已經轉過）時，這兩個值也要用同一個旋轉轉過（`implant_axis` 只轉不平移）。
 - 只送 `platform: library` 而且使用者確認過的那支。
+- `O_M_M`、`O_R_M` 的平台位置是 2026-12-16 定的，之後看實際案例調整：第一批 Osstem 單請特別留意支台齒的高度，有問題請告訴我們。
 - `implant_axis` 決定支台齒立起的方向（沒送 `insertion_axis` 時）；`implant_position` 目前只記錄在 `manifest.json` 的 `stump.implant`，離 margin 太遠時加警告（可能是座標系不對）。參數的完整說明見「牙冠設計」分頁的「API 串接文件」〈無支台齒與支台齒〉。
 
 ## 錯誤與限制
@@ -131,6 +132,7 @@
 - 正式站、10.4 MB 的治具：中位數 1.61 秒、p90 1.74 秒（12 筆）。
 - 要放寬再找時（找到的比 `expected` 少）約多 1.5–2.5 秒。
 - 主機都不能用、改開雲端時：第一筆多約 5 秒。
+- 2026-12-16 換模型庫 `ezai-20261216` 沒有變慢（服務本身，實驗室 5 份口掃：中位數 0.73 秒、p90 0.81 秒，換版前 0.75／0.82 秒）。
 
 ## 範例程式
 
