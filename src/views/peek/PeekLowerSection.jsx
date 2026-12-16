@@ -18,6 +18,20 @@ const RIM_MOVE_WARN_MM = 0.5;
 const AXIS_TILT_WARN_DEG = 30;
 
 const fmt = (value, digits = 2) => (value == null ? '—' : Number(value).toFixed(digits));
+// margin close to the interface's rim, or the bone avoidance collar's top (smoothLoft ROOM_FULL_MM):
+// how much of the way round the outward offset was cut, or the part below the margin bent toward a
+// straight line; a margin below the rim cannot be met smoothly
+const roomNote = smooth => {
+  if (!smooth || !(smooth.room_reduced_columns > 0 || smooth.room_bent_columns > 0)) return null;
+  const span = columns => Math.round((columns / smooth.columns) * 360);
+  const parts = [];
+  if (smooth.room_reduced_columns > 0) parts.push(`外擴在 ${span(smooth.room_reduced_columns)}° 範圍減少`);
+  if (smooth.room_bent_columns > 0) parts.push(`穿齦段在 ${span(smooth.room_bent_columns)}° 範圍拉直`);
+  const least = smooth.room_least_mm < 0
+    ? `margin 比介面邊緣低 ${fmt(-smooth.room_least_mm)} mm（植體放深一點，或 bone avoidance 小一點）`
+    : `margin 離介面邊緣最近 ${fmt(smooth.room_least_mm)} mm`;
+  return ` · ${least}：${parts.join('、')}`;
+};
 const seconds = ms => `${(ms / 1000).toFixed(2)} 秒`;
 
 const saveStl = (geometry, fileName) => {
@@ -235,6 +249,7 @@ const PeekLowerSection = ({
           : '未偵測到'}
         {' · '}介面直徑 {fmt(record.stitched_rim_mm)} mm
         {record.smooth && ` · 下緣離 margin 最多 ${fmt(record.smooth.margin_off_mm)} mm`}
+        {roomNote(record.smooth)}
         {record.smooth?.waist_fill_mm > 0
           && ` · ${record.smooth.waist_bow_mm > 0 ? '弧線' : '直線'}接外壁：最多補 ${fmt(record.smooth.waist_fill_mm)} mm，補到 margin 上方 ${fmt(record.smooth.waist_fill_top_mm, 1)} mm`}
       </div>

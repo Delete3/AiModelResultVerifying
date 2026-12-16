@@ -120,6 +120,31 @@ const BONE_AVOID_EPSILON = 1e-3;
  */
 /** A free end at most this far off the interface's wall (degrees; see buildSmoothAbutmentGeometry). */
 const FREE_END_MAX_DEG = 75;
+/**
+ * Room below the margin (QC 2026-12-15, U-13: an implant shallow on the labial side, or tilted):
+ * where the margin is barely above the interface's rim (or below it), the profile there is short
+ * and almost level. A cubic whose ends both point down then loops, and the radial offset moves
+ * its points along it rather than out -- the surface folds over. Room = how far the margin
+ * stands above the profile's end, along the implant axis. Only columns with less than
+ * ROOM_FULL_MM are looked at:
+ *   - each must go on along its chord (margin to end) all the way down (back by at most
+ *     MONOTONE_TOL_MM over MONOTONE_SAMPLES points) without the offset; one that goes back is
+ *     bent toward the straight line from its margin to its end, the least that does
+ *     (ROOM_BEND_STEPS halvings), the bends spread round the axis as a Gaussian envelope (sigma
+ *     ROOM_BEND_COLUMNS columns) so that neighbouring columns agree;
+ *   - the offset, and the waist fill it brings, count in full from ROOM_FULL_MM of room
+ *     (smoothed round the axis, ROOM_SIGMA_RAD), not at all below ROOM_NONE_MM: there is no gum
+ *     there for it to hold out. A column whose profile still goes back with it gets less
+ *     (halved, at most ROOM_BEND_STEPS times; spread as the bends).
+ * With room enough all round nothing changes.
+ */
+const ROOM_NONE_MM = 0.3;
+const ROOM_FULL_MM = 0.8;
+const ROOM_SIGMA_RAD = 0.1;
+const MONOTONE_TOL_MM = 1e-3;
+const MONOTONE_SAMPLES = 64;
+const ROOM_BEND_STEPS = 8;
+const ROOM_BEND_COLUMNS = 6;
 const offsetShare = (u, freeEnd) => (freeEnd && u > 0.5
   ? 1 - (8 / 3) * (u - 0.5) + (1 - 16 * (1 - u) ** 4) / 3
   : 16 * u * u * (1 - u) * (1 - u));
@@ -1526,6 +1551,81 @@ const pick = ({ pts, arc }, fraction, target) => {
   const t = arc[k] > arc[k - 1] ? (s - arc[k - 1]) / (arc[k] - arc[k - 1]) : 0;
   return target.lerpVectors(pts[k - 1], pts[k], t);
 };
+/**
+ * Whether a profile (evaluate(u, target), u 0 to 1) goes back along its chord, from to to, by
+ * more than MONOTONE_TOL_MM anywhere (see ROOM_FULL_MM).
+ */
+const goesBack = (evaluate, from, to) => {
+  const chord = to.clone().sub(from);
+  const length = chord.length();
+  if (length < 1e-6) return false;
+  chord.divideScalar(length);
+  const point = new THREE.Vector3();
+  let furthest = 0;
+  for (let k = 1; k <= MONOTONE_SAMPLES; k++) {
+    const along = evaluate(k / MONOTONE_SAMPLES, point).sub(from).dot(chord);
+    if (along < furthest - MONOTONE_TOL_MM) return true;
+    furthest = Math.max(furthest, along);
+  }
+  return false;
+};
+/** Per column values spread round the axis: each the most of value_j * a Gaussian in columns (ROOM_BEND_COLUMNS). */
+const gaussianEnvelope = values => {
+  const count = values.length;
+  const reach = 3 * ROOM_BEND_COLUMNS;
+  return values.map((_, c) => {
+    let most = 0;
+    for (let d = -reach; d <= reach; d++) {
+      const value = values[(((c + d) % count) + count) % count];
+      if (value > 0) most = Math.max(most, value * Math.exp(-d * d / (2 * ROOM_BEND_COLUMNS * ROOM_BEND_COLUMNS)));
+    }
+    return most;
+  });
+};
+/**
+ * The offset weighed by the room below the margin (see ROOM_FULL_MM): each column's lower (and,
+ * after a waist fill, upper) samples moved back toward the same profile without the offset
+ * (lowerNone; upperNone, the upper samples before the fill) by 1 - its weight; where a cramped
+ * column's profile still goes back along its chord, its weight halved until it does not. Changes
+ * the samples in place.
+ * @returns {number[]} the weights used
+ */
+const roomBlend = ({ room, lower, lowerNone, upper, upperNone }) => {
+  const filled = lower.profiles.map(profile => profile.pts.map(p => p.clone()));
+  const filledUpper = upperNone ? upper.profiles.map(profile => profile.pts.map(p => p.clone())) : null;
+  const apply = weights => weights.forEach((weight, c) => {
+    const blendInto = (profile, none, full, lengths) => {
+      profile.pts.forEach((p, k) => (weight === 1 ? p.copy(full[k]) : p.lerpVectors(none[k], full[k], weight)));
+      for (let k = 1; k < profile.pts.length; k++) profile.arc[k] = profile.arc[k - 1] + profile.pts[k].distanceTo(profile.pts[k - 1]);
+      lengths[c] = profile.arc[profile.pts.length - 1];
+    };
+    blendInto(lower.profiles[c], lowerNone.profiles[c].pts, filled[c], lower.lengths);
+    if (filledUpper) blendInto(upper.profiles[c], upperNone[c], filledUpper[c], upper.lengths);
+  });
+  let weights = room.offsetWeight.slice();
+  apply(weights);
+  const cut = weights.map(() => 0);
+  weights.forEach((weight, c) => {
+    if (!room.cramped[c] || weight === 0) return;
+    const pts = lower.profiles[c].pts;
+    const along = (u, target) => target.copy(pts[Math.round(u * (pts.length - 1))]);
+    if (!goesBack(along, room.start[c], room.end[c])) return;
+    let scale = 1;
+    for (let k = 0; k < ROOM_BEND_STEPS; k++) {
+      scale /= 2;
+      const blended = pts.map((_, i) => lowerNone.profiles[c].pts[i].clone().lerp(filled[c][i], weight * scale));
+      if (!goesBack((u, target) => target.copy(blended[Math.round(u * (pts.length - 1))]), room.start[c], room.end[c])) break;
+      if (k === ROOM_BEND_STEPS - 1) scale = 0;
+    }
+    cut[c] = 1 - scale;
+  });
+  if (cut.some(value => value > 0)) {
+    const envelope = gaussianEnvelope(cut);
+    weights = weights.map((weight, c) => weight * (1 - envelope[c]));
+    apply(weights);
+  }
+  return weights;
+};
 /** How many rows: one every ROW_SPACING_MM along the longest profile, within [low, high]. */
 const rowsFor = (lengths, [low, high]) => THREE.MathUtils.clamp(Math.ceil(Math.max(...lengths) / ROW_SPACING_MM), low, high);
 
@@ -1730,16 +1830,49 @@ const loftColumns = ({ columnJ, angles, jTangents, marginAt, fromRim, axis, impl
   const top = new THREE.Vector3();
   const topDerivative = new THREE.Vector3();
   const radial = new THREE.Vector3();
-  const lowerAt = (c, u, target, offset = radialOffset) => {
+  const straight = new THREE.Vector3();
+  // the profile below the margin: bent toward the straight line by `bend`, `offset` out
+  const profileAt = (c, u, target, offset, bend) => {
     const w = u * u * (3 - 2 * u);
     top.lerpVectors(marginAt[c], smoothMargin[c], w);
     topDerivative.lerpVectors(marginDerivative[c], smoothDerivative[c], w).multiplyScalar(spans[c][1]);
     hermite(top, topDerivative, raisedAt[c], bottomTangentAt[c].clone().multiplyScalar(spans[c][1]), u, target);
+    if (bend) target.lerp(straight.lerpVectors(marginAt[c], raisedAt[c], u), bend);
     if (offset) target.addScaledVector(radialAt(angles[c], radial), offset * offsetShare(u, freeEnd && offset > 0));
     return target;
   };
+
+  // Room below the margin (see ROOM_FULL_MM): the bends, and the offset's share per column.
+  const roomAt = marginAt.map((point, c) => point.clone().sub(raisedAt[c]).dot(axis));
+  const cramped = roomAt.map(room => room < ROOM_FULL_MM);
+  let roomWeight = null;
+  let offsetWeight = null;
+  let bendAt = null;
+  if (cramped.some(Boolean)) {
+    const need = angles.map(() => 0);
+    for (let c = 0; c < columnCount; c++) {
+      if (!cramped[c] || !goesBack((u, target) => profileAt(c, u, target, 0, 0), marginAt[c], raisedAt[c])) continue;
+      let lo = 0;
+      let hi = 1;
+      for (let k = 0; k < ROOM_BEND_STEPS; k++) {
+        const mid = (lo + hi) / 2;
+        if (goesBack((u, target) => profileAt(c, u, target, 0, mid), marginAt[c], raisedAt[c])) lo = mid; else hi = mid;
+      }
+      need[c] = hi;
+    }
+    if (need.some(value => value > 0)) bendAt = gaussianEnvelope(need);
+    roomWeight = smoothByAngle(roomAt, angles, ROOM_SIGMA_RAD).map(room => THREE.MathUtils.smoothstep(room, ROOM_NONE_MM, ROOM_FULL_MM));
+    if (roomWeight.every(weight => weight === 1)) roomWeight = null;
+    if (radialOffset && roomWeight) offsetWeight = roomWeight.slice();
+  }
+  // (the full offset: buildSmoothAbutmentGeometry and smoothEmergenceRows weigh it, roomBlend)
+  const lowerAt = (c, u, target, offset = radialOffset) => profileAt(c, u, target, offset, bendAt ? bendAt[c] : 0);
   return {
     boneAvoid, radialOffset, bottomAt, raisedAt, freeEnd, upperAt, lowerAt, guarded, fairMove, freeClamped, freeTurned, baseCorner,
+    room: {
+      least: Math.min(...roomAt), cramped, roomWeight, offsetWeight, bent: bendAt ? bendAt.filter(value => value > 1e-3).length : 0,
+      start: marginAt, end: raisedAt,
+    },
   };
 };
 
@@ -1797,6 +1930,9 @@ const smoothEmergenceRows = ({ columnTops, base: rim, implantAxis, implantCenter
     param,
   });
   const lower = sampleRows(loft.lowerAt, count);
+  const offsetWeight = loft.room.offsetWeight
+    ? roomBlend({ room: loft.room, lower, lowerNone: sampleRows((c, u, target) => loft.lowerAt(c, u, target, 0), count) })
+    : null;
   const lowerRows = rowsFor(lower.lengths, LOWER_ROWS);
   const collarRows = loft.boneAvoid ? Math.max(1, Math.ceil(loft.boneAvoid / COLLAR_ROW_MM)) : 0;
   const rows = [];
@@ -1817,6 +1953,9 @@ const smoothEmergenceRows = ({ columnTops, base: rim, implantAxis, implantCenter
       base_free_clamped: loft.freeClamped,
       base_free_turned: loft.freeTurned,
       guarded: loft.guarded,
+      room_least_mm: loft.room.least,
+      room_reduced_columns: offsetWeight ? offsetWeight.filter(weight => weight < 1).length : 0,
+      room_bent_columns: loft.room.bent,
       ms: performance.now() - startedAt,
     },
   };
@@ -1957,17 +2096,21 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
   const base = prepareBase(baseGeometry, axis, implantCenter, angleOf);
   if (base.error) return { geometry: null, error: base.error };
   const {
-    boneAvoid, radialOffset, bottomAt, raisedAt, freeEnd, upperAt, lowerAt, guarded, fairMove, freeClamped, freeTurned, baseCorner,
+    boneAvoid, radialOffset, bottomAt, raisedAt, freeEnd, upperAt, lowerAt, guarded, fairMove, freeClamped, freeTurned, baseCorner, room,
   } = loftColumns({ columnJ, angles, jTangents, marginAt, fromRim, axis, implantCenter, radialAt, base, param });
 
   lap('profiles');
   const upper = fromRim ? null : sampleRows(upperAt, columnCount);
   const lower = sampleRows(lowerAt, columnCount);
   lap('sample');
+  // Too little room below the margin somewhere (ROOM_FULL_MM): the upper samples before a fill,
+  // and the lower ones without the offset, to weigh it by the room
+  const upperNone = room.offsetWeight && upper ? upper.profiles.map(profile => profile.pts.map(p => p.clone())) : null;
 
   // An outward offset: its waist at the margin filled, up onto the shell (waistFill). The
   // profiles' samples and the shell's vertices move now.
   let fill = null;
+  const shellMoves = [];
   if (!fromRim && radialOffset > WAIST_FILL_MIN_MM && param?.waistFill !== false) {
     const sections = shellSections({ positions, triangles, center: implantCenter, axis, angles, radialAt, columnJ });
     fill = waistFill({
@@ -1979,12 +2122,31 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
     for (let i = 0; i < positions.length; i += 3) {
       shellPoint.set(positions[i], positions[i + 1], positions[i + 2]);
       if (fill.displaceShell(shellPoint)) {
+        if (room.offsetWeight) shellMoves.push(i, positions[i], positions[i + 1], positions[i + 2]);
         positions[i] = shellPoint.x;
         positions[i + 1] = shellPoint.y;
         positions[i + 2] = shellPoint.z;
       }
     }
     lap('fill');
+  }
+  let offsetWeight = null;
+  if (room.offsetWeight) {
+    const lowerNone = sampleRows((c, u, target) => lowerAt(c, u, target, 0), columnCount);
+    offsetWeight = roomBlend({ room, lower, lowerNone, upper: fill ? upper : null, upperNone: fill ? upperNone : null });
+    // the shell's vertices the fill moved: back toward where they were by the weight at their angle
+    const columnSampler = new AngleSampler(columnJ, angleOf);
+    const was = new THREE.Vector3();
+    for (let m = 0; m < shellMoves.length; m += 4) {
+      const i = shellMoves[m];
+      was.set(shellMoves[m + 1], shellMoves[m + 2], shellMoves[m + 3]);
+      const weight = columnSampler.number(offsetWeight, angleOf(was));
+      if (weight === 1) continue;
+      positions[i] = was.x + (positions[i] - was.x) * weight;
+      positions[i + 1] = was.y + (positions[i + 1] - was.y) * weight;
+      positions[i + 2] = was.z + (positions[i + 2] - was.z) * weight;
+    }
+    lap('room');
   }
   const upperRows = fromRim ? 0 : rowsFor(upper.lengths, UPPER_ROWS);
   const lowerRows = rowsFor(lower.lengths, LOWER_ROWS);
@@ -2092,6 +2254,9 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
   return {
     geometry,
     base: conformedBase,
+    // each column's share of a radial offset for the room below its margin (null: all of it),
+    // for a caller that moves the rows below the margin itself (peekLoft.js)
+    roomWeight: offsetWeight ?? room.roomWeight,
     record: {
       // 'rim': a stump, lofted from its rim (no cut); 'cut': a crown shell cut at J
       start: fromRim ? 'rim' : 'cut',
@@ -2123,6 +2288,11 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
       waist_bow_mm: fill ? fill.record.bow_mm : null,
       waist_bow_outside_mm: fill ? fill.record.bow_outside_mm : null,
       guarded,
+      // the least room below the margin (margin above the profiles' end, mm; < 0 below it), and
+      // the columns given less offset or bent toward the straight line for it (ROOM_FULL_MM)
+      room_least_mm: room.least,
+      room_reduced_columns: offsetWeight ? offsetWeight.filter(weight => weight < 1).length : 0,
+      room_bent_columns: room.bent,
       j_edge_mm: [Math.min(...jEdges), Math.max(...jEdges)],
       j_move_mm: jMove,
       j_held: held,
