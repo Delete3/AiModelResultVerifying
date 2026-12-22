@@ -16,7 +16,9 @@ import {
   submitToothRootJob,
   waitForToothRootJob,
 } from '../../utils/function/ToothRootApi';
+import { checkCrownSeg, crownSegStlZip, runCrownSeg, showCrownSeg } from '../../utils/function/CrownSegApi';
 import { downloadBlob, useCaseScene, useToothSegScene } from '../../utils/tool/useStores';
+import CrownSegSection from './CrownSegSection';
 
 const JAW_NAME = { upper: '上顎', lower: '下顎' };
 // Step 2's marching-cubes grid. Roots for one real case (27 teeth, 13 + 16 MB STL) on 95: 33 / 50
@@ -64,6 +66,10 @@ const pooled = async (tasks, size = 6) => {
  *   step 2  生成牙根   per crown, a rectified flow samples a whole-tooth shape and the SDF
  *                      decoder marches it -- the crown as scanned, the root generated
  *
+ * Since 2026-12-22 a second method for step 1: AI 牙冠分離 (the company's TSegNet model, on both boxes,
+ * through the dispatcher's test site; CrownSegApi.js, CrownSegSection.jsx). Either alone, or both on
+ * the same scans to compare; the 3D view shows one at a time. It makes no roots.
+ *
  * Its own scans, or the design tab's. One arch is enough (2026-10-08): the opposing jaw only
  * seeded the sign of the crown->apex axis, which the vote over the crowns' own shapes overrides
  * anyway. One arch does lose the automatic upper/lower swap check.
@@ -87,6 +93,14 @@ const ToothSegPanel = () => {
   const [reach, setReach] = useState({});
   // Set once the user picks a box, so the automatic fallback below never overrides a choice.
   const pickedRef = useRef(false);
+  // 'toothroot' | 'crownseg' (AI 牙冠分離), and where the latter runs: auto | 95 | 101
+  const [method, setMethod] = useState('toothroot');
+  const [route, setRoute] = useState('auto');
+  // The two methods' answers for the scans now loaded; shown: which one the 3D view has.
+  const [crownSeg, setCrownSeg] = useState(null);
+  const [shown, setShown] = useState('toothroot');
+  const [packing, setPacking] = useState(false);
+  const toothRootSegs = useRef(null);   // { jaw: seg.ply buffer } of the last ToothRoot run
   // { id, target }: the job lives on the box that took it, so polls, files and deletes go there.
   const jobRef = useRef(null);
 
@@ -110,7 +124,17 @@ const ToothSegPanel = () => {
     setTarget(key);
   };
 
+  /** Other scans: what the AI 牙冠分離 made of the old ones no longer belongs to them. */
+  const forgetCrownSeg = () => {
+    if (!crownSeg) return;
+    setCrownSeg(null);
+    if (shown !== 'crownseg') return;
+    ToothSegScene.clearResults();
+    setShown('toothroot');
+  };
+
   const pickFile = jaw => file => {
+    forgetCrownSeg();
     setFiles(previous => ({ ...previous, [jaw]: file }));
     setError(null);
     ToothSegScene.setRaw(jaw, file)
@@ -120,6 +144,7 @@ const ToothSegPanel = () => {
   };
 
   const takeCaseScans = () => {
+    forgetCrownSeg();
     const next = { upper: CaseScene.files.upper, lower: CaseScene.files.lower };
     setFiles(next);
     setError(null);
@@ -130,6 +155,7 @@ const ToothSegPanel = () => {
   };
 
   const dropFile = jaw => {
+    forgetCrownSeg();
     setFiles(previous => ({ ...previous, [jaw]: null }));
     ToothSegScene.clearJaw(jaw);
   };
@@ -137,6 +163,7 @@ const ToothSegPanel = () => {
   const forgetJob = () => {
     if (jobRef.current) deleteToothRootJob(jobRef.current.target, jobRef.current.id);
     jobRef.current = null;
+    toothRootSegs.current = null;
     setJob(null);
   };
 
@@ -151,6 +178,9 @@ const ToothSegPanel = () => {
       const segs = await Promise.all(jaws.map(jaw => fetchToothRootFile(box, doc.job_id, `segmentation/${jaw}_seg.ply`)));
       jaws.forEach((jaw, i) => ToothSegScene.setSegmentation(jaw, segs[i]));
       ToothSegScene.setLabels(doc.crowns);
+      toothRootSegs.current = Object.fromEntries(jaws.map((jaw, i) => [jaw, segs[i]]));
+      setShown('toothroot');
+      ToothSegScene.setShow('teeth', true);
     } else {
       ToothSegScene.clearTeeth();
     }
@@ -185,6 +215,63 @@ const ToothSegPanel = () => {
     });
     setProgress(null);
     return { doc, serverDone: (performance.now() - startedAt) / 1000, ...extra };
+  };
+
+  /** The 3D view between the two methods' answers; the generated teeth belong to ToothRoot's. */
+  const showMethod = (which, answer = crownSeg) => {
+    if (which === 'crownseg') {
+      showCrownSeg(answer, palette);
+    } else {
+      for (const jaw of ['upper', 'lower']) {
+        if (toothRootSegs.current?.[jaw]) ToothSegScene.setSegmentation(jaw, toothRootSegs.current[jaw]);
+        else ToothSegScene.removeSeg(jaw);
+      }
+      ToothSegScene.setLabels(job?.crowns);
+    }
+    ToothSegScene.setShow('teeth', which === 'toothroot');
+    setShown(which);
+  };
+
+  /** AI 牙冠分離 on the scans; ToothRoot's answer for them, if there is one, stays to compare with. */
+  const runCrown = async () => {
+    if (!files.upper && !files.lower) {
+      setError('至少選一顎的口掃');
+      return;
+    }
+    setRunning('crownseg');
+    setError(null);
+    try {
+      const answer = await runCrownSeg({ files, route, onStage: setStage });
+      setCrownSeg(answer);
+      showMethod('crownseg', answer);
+      ToothSegScene.fitView();
+    } catch (e) {
+      setError(`AI 牙冠分離：${e.message}`);
+    } finally {
+      setStage('');
+      setRunning(null);
+    }
+  };
+
+  const checkCrown = async () => {
+    setHealth({ type: 'info', text: '檢查中…' });
+    try {
+      const { ok, text } = await checkCrownSeg();
+      setHealth({ type: ok ? 'success' : 'error', text });
+    } catch (e) {
+      setHealth({ type: 'error', text: `分派器無法連線：${e.message}` });
+    }
+  };
+
+  const downloadCrownStl = async () => {
+    setPacking(true);
+    try {
+      downloadBlob(await crownSegStlZip(crownSeg), `ai-crownseg-${crownSeg.view.id}.zip`);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setPacking(false);
+    }
   };
 
   const run = async ({ roots }) => {
@@ -289,6 +376,8 @@ const ToothSegPanel = () => {
   const clearAll = () => {
     forgetJob();
     ToothSegScene.clearAll();
+    setCrownSeg(null);
+    setShown('toothroot');
     setFiles({ upper: null, lower: null });
     setTiming(null);
     setError(null);
@@ -305,6 +394,7 @@ const ToothSegPanel = () => {
       矯正 AI 分牙（ToothRoot，嘉義 5090 或台中 5080）：上下顎口掃 → 每顆牙標上 FDI 並切出牙冠 → 依牙冠生成完整牙齒（含牙根）。
       可以只給一顎（只做那一顎）；只給一顎時沒有「上下顎檔案對調」的自動檢查，請確認檔案放在對的那一格。
       口掃會先在瀏覽器 gzip 壓縮再送出；結果在執行的那台主機上保留 2 小時。
+      第 2 步可以改用「AI 牙冠分離」（只分牙，不生成牙根）；兩種方法都跑過，就能在同一份口掃上切換、比較。
     </p>
 
     <section className='panel-section'>
@@ -333,6 +423,29 @@ const ToothSegPanel = () => {
     <section className='panel-section'>
       <div className='section-title'><span className='step'>2</span>執行</div>
       <div className='field-row'>
+        <label>
+          方法
+          <Select size='small' value={method} onChange={setMethod} disabled={busy} popupMatchSelectWidth={false} options={[
+            { value: 'toothroot', label: 'ToothRoot（分牙＋牙根）' },
+            { value: 'crownseg', label: 'AI 牙冠分離（只分牙，測試中）' },
+          ]} />
+        </label>
+        {method === 'crownseg' && <label title='自動：分派器挑比較快有空的那一台'>
+          主機
+          <Select size='small' value={route} onChange={setRoute} disabled={busy} options={[
+            { value: 'auto', label: '自動' },
+            { value: '95', label: '嘉義 5090' },
+            { value: '101', label: '台中 5080' },
+          ]} />
+        </label>}
+      </div>
+      {method === 'crownseg' && <div className='button-grid'>
+        <Button type='primary' loading={running === 'crownseg'} disabled={busy && running !== 'crownseg'} onClick={runCrown}>
+          AI 牙冠分離
+        </Button>
+        <Button disabled={busy} onClick={checkCrown}>檢查服務</Button>
+      </div>}
+      {method === 'toothroot' && <><div className='field-row'>
         <label title='兩台是同一套服務與設定；結果幾何上等效（差異比換亂數種子還小），但不是逐位元組相同'>
           主機
           <Select size='small' value={target} onChange={pickTarget} disabled={busy} options={Object.entries(TOOTHROOT_TARGETS).map(([key, value]) => ({
@@ -365,15 +478,19 @@ const ToothSegPanel = () => {
           </Button>
         </Tooltip>
         <Button disabled={busy} onClick={checkHealth}>檢查 ToothRoot API</Button>
-      </div>
+      </div></>}
       {stage && <div className='health-line'>{stage}</div>}
       {progress != null && <Progress percent={progress} size='small' />}
       {health && <Alert className='section-alert' type={health.type} showIcon message={health.text} />}
       {error && <Alert className='section-alert' type='error' showIcon message={<pre className='plain-pre'>{error}</pre>} />}
     </section>
 
+    <CrownSegSection
+      run={crownSeg} toothRoot={summary ? { crowns: job.crowns } : null} shown={shown} onShow={showMethod}
+      onDownload={downloadCrownStl} downloading={packing} palette={palette} />
+
     {(timing || summary) && <section className='panel-section'>
-      <div className='section-title'><span className='step'>3</span>結果</div>
+      <div className='section-title'><span className='step'>3</span>{crownSeg ? 'ToothRoot 的結果' : '結果'}</div>
       {timing && <div className='toothseg-timing'>
         {timing.box && <Tag color='geekblue'>{timing.box}</Tag>}
         {timing.upload != null && <Tag>上傳 {fmtSeconds(timing.upload)}（{timing.sentMb.toFixed(1)} MB，原檔 {timing.rawMb.toFixed(1)} MB）</Tag>}
