@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 // The AI dispatcher (ai-dispatcher v2), for the 「分派器」 and 「modal雲端」 hosts of the 牙冠設計
-// and AI排牙 tabs (2026-11-06). Its TEST site, test-ai.inteware.com.tw on the 226 box, queues each
+// and AI分牙・排牙 tabs (2026-11-06). Its TEST site, test-ai.inteware.com.tw on the 226 box, queues each
 // job and hands it to whichever of the two boxes (嘉義 5090 = 95, 台中 5080 = 101) or a Modal cloud
 // container (RTX PRO 6000) will finish it first -- route=auto -- or only to a cloud container,
 // route=cloud. A box that lacks a parameter the job sets (101 has no crown_model or

@@ -57,7 +57,7 @@ checkingViewer 會依序執行：
 | 模型預覽 | 拖曳任意多個 STL / PLY / OBJ / TRI 模型與 PTS margin 線進來一起看，各自調整顏色、透明度、顯示（見〈模型預覽〉） |
 | 直接呼叫 FlowTooth | 繞過 pipeline，直接打這台的 FlowToothSDF dev 8010 / prod 8013 做對照 |
 | Abutment（5090） | 呼叫嘉義 5090 上的 FSAbutment（`ezai2` 的 `/fsabutment/`），四個檔案都在這個分頁自己上傳 |
-| AI分牙 | 矯正 AI 分牙＋牙根生成：呼叫嘉義 5090 上的 ToothRoot（`ezai2` 的 `/toothroot/`），上下顎口掃 → 每顆牙的 FDI → 整顆牙（含牙根）（見〈AI分牙〉） |
+| AI分牙・排牙 | 矯正：口掃 → 分牙 → 生成牙根 → 排牙，每一步可選方法（tooth_ssm、ToothRoot、TSegNet），也可以只做到其中一步（見〈AI分牙・排牙〉） |
 | 舊工具 | 牙冠流程之前的擺正 / margin / task / GT 工具，原封不動搬過來 |
 
 3D 畫面右上角可以切換上顎、下顎、牙冠、AI margin 是否顯示、口掃半透明、全部置中。
@@ -120,23 +120,36 @@ checkingViewer 會依序執行：
   V2 目前沒有看到帶顏色的實際檔案，只用自製檔案驗證過。
 - 檔案只在瀏覽器裡讀，不會上傳到任何地方。
 
-### AI分牙
+### AI分牙・排牙
 
-矯正團隊的 ToothRoot（`htyau/ToothRoot`），跑在嘉義 5090（`ezai2` 的 `/toothroot/` → 95 的 `toothroot-api`，
-程式在 95 的 `~/Desktop/ezai/ToothRoot` 分支 `deploy/rtx5090`，部署說明在那裡的 `deploy/DOCKER.md`）。
+矯正流程的三步放在同一個分頁（2026-12-22 起；之前是「AI分牙」「AI排牙」兩個）：**分牙 → 生成牙根 → 排牙**。
+每一步可以選方法，也可以只做到分牙或牙根；什麼都不改就是全部 tooth_ssm。
 
-- 兩步：**AI 分牙**（archnorm 擺正＋25 視角 2D U-Net 給每個頂點 FDI，切出每顆牙冠）→ **生成牙根**（每顆牙冠用
-  rectified flow 生成整顆牙：掃到的牙冠＋生成的牙根）。可以一次跑完，也可以只分牙、之後再生成，或換解析度重新生成。
-- **上下顎都要**：牙根朝哪邊是整個牙弓一起投票決定的，只給單顎可能整排翻過來。口掃可以在分頁裡自己選，也可以按
-  「使用牙冠設計分頁的上下顎」。
-- 口掃先在瀏覽器 gzip 再上傳（約一半大小），結果的 PLY 也是 gzip 傳回。job 在 95 上保留 2 小時；開新 job 或按
-  「全部清除」時會先刪掉舊的。
-- 時間（2026-10-07，一筆 27 顆牙、上下顎 STL 共 27 MB 的真實口掃，從瀏覽器量）：上傳約 5 秒、分牙 3–4 秒、
-  牙根 res 128 約 32 秒（160 約 50 秒、192 約 80 秒）、下載 5–9 秒，合計約 50 秒。
-- 解析度預設 128：和 192 比，每顆牙平均差 0.07 mm，比同樣設定只換隨機種子的差異（0.16 mm）還小。
+| 步驟 | 方法 |
+|---|---|
+| 分牙 | tooth_ssm（預設）、ToothRoot、TSegNet（AI 牙冠分離） |
+| 生成牙根 | tooth_ssm 虛擬牙根（預設）、ToothRoot 長牙根、不做（直接用牙冠排牙） |
+| 排牙 | tooth_ssm |
+
+- **哪些接得起來**：三種分牙都能接 tooth_ssm 的牙根和排牙。ToothRoot 的長牙根只能接 ToothRoot 自己的分牙（它的服務只收口掃，
+  一定自己分牙），選到別的組合時畫面會說明並擋下，不會偷偷換方法。
+- 做好的步驟會留著：換後面的方法時只重做需要的步驟，「全部重做」才從頭來。口掃沒換時，不同方法的分牙結果並排在「分牙方法比較」。
+- 相鄰的 tooth_ssm 步驟合成一筆 job（分牙＋牙根＋排牙一次送），比分開送快。
+- 輸入：上下顎口掃（STL、PLY、OBJ、TRI）、只有一顎也可以，或一包分開的牙冠（zip，只排牙）。選檔時會用上下顎 AI 檢查有沒有放反。
+- 結果表列出每一步用的方法、主機、秒數和 job_id；可以下載 STL、tooth_ssm 結果包、`plan.json`、`axes.json`、ToothRoot 的 zip。
+- tooth_ssm 的舊版 API v1 還在服務，面板在分頁最下面的「開啟 API v1 介面」。
+- 程式：`src/views/ortho/`（畫面）、`src/utils/function/ortho/`（`orthoFlow.js` 是哪些組合、怎麼接；`orthoScan.js` 讀口掃和標記；
+  `OrthoScene.js` 畫圖，three.js layer 2）。API v1 的面板是 `src/views/toothalign/`（layer 3）。
+
+ToothRoot（`htyau/ToothRoot`）跑在嘉義 5090（`ezai2` 的 `/toothroot/` → 95 的 `toothroot-api`，
+程式在 95 的 `~/Desktop/ezai/ToothRoot` 分支 `deploy/rtx5090`，部署說明在那裡的 `deploy/DOCKER.md`）：
+
+- 分牙用 archnorm 擺正＋25 視角 2D U-Net；長牙根用 rectified flow，每顆牙冠生成整顆牙。
+- 牙根朝哪邊是整個牙弓一起投票決定的，只給一顎時可能整排翻過來，要看一下。
+- job 在 95 上保留 2 小時；換口掃或按「全部清除」時會先刪掉舊的。
+- 牙根解析度預設 128（約 25–36 秒；160 約 50 秒、192 約 80 秒）：和 192 比，每顆牙平均差 0.07 mm，比只換隨機種子的差異（0.16 mm）還小。
 - 結果表：σ 是 archnorm 自評的擺正不確定度（> 1.3 mm 時 FDI 可能整排錯位，要檢查）；貼合 p90 是掃描牙冠到生成牙齒的
-  距離（> 1 mm 表示那顆生成失敗，不是形狀問題）；長度是沿主軸的整顆牙長。點 FDI 會置中到那顆牙。
-- 畫在自己的圖層（three.js layer 2），和模型預覽一樣：病例不受影響，兩邊各自保留視角；在這個分頁時 margin 編輯器暫停。
+  距離（> 1 mm 表示那顆生成失敗，不是形狀問題）；長度是沿主軸的整顆牙長。
 - 要用**原始口掃**。ToothRoot 測試包裡的 `reference_labels/*_arch_segmented.ply` 是封閉牙殼拼成的牙弓，拿來跑會讓牙根
   短一半，分牙也要 50 秒（open3d 對封閉網格做自交檢查）。
 

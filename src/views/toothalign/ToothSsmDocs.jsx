@@ -16,7 +16,7 @@ const DOCS = {
   api: { url: '/docs/toothssm/api.md', label: 'API v1 串接文件', file: 'AI排牙-API-串接說明' },
 };
 
-/** The AI排牙 tab's documents: the latest change, and the change log and guide in a dialog. */
+/** tooth_ssm's API documents, in the AI分牙・排牙 tab: the latest change, and the change log and guide in a dialog. */
 const ToothSsmDocs = () => <ApiDocs title='AI排牙 API' docs={DOCS} idPrefix='ssm' />;
 
 export default ToothSsmDocs;

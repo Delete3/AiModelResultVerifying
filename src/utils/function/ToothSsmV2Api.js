@@ -5,7 +5,6 @@ import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 
 import { getFileExtension } from '../tool/StringProcessing.js';
 import { parseTRIGeometry } from '../loader/TRILoader.js';
-import { mergeStl, stlByLabels, stlOf, zipFiles } from '../tool/StlZip.js';
 import {
   boxLabel,
   createDispatcherJob,
@@ -22,7 +21,7 @@ import {
 // segment (a), generate (b) and align (c), run in that order; every job returns a bundle (zip,
 // manifest.json first) laid out like an input bundle, so a result goes back in as the next
 // job's `bundle`, or as "job:<id>" while the server keeps it. Everything in a bundle is in the
-// frame of the scans as uploaded and the labels follow their face order -- so this tab draws a
+// frame of the scans as uploaded and the labels follow their face order -- so the tab draws a
 // result on the very files it sent.
 //
 // Or, for 排牙 (c) alone, `crowns` (2026-11-11): a zip of crowns already apart, one mesh per tooth
@@ -45,23 +44,13 @@ import {
 // A "job:<id>" names a job of the same way in (the box's ids and the dispatcher's differ).
 const V2_TARGETS = {
   dispatcher: { label: '分派器（測試站）', dispatcher: true },
-  rtx5090: { label: '嘉義 5090（直接）', base: '/api/toothssm-rtx5090' },
-  z790: { label: '台中 5080（直接）', base: '/api/toothssm-z790' },
+  rtx5090: { label: '嘉義 5090（直接）', base: '/api/toothssm-rtx5090', box: '95' },
+  z790: { label: '台中 5080（直接）', base: '/api/toothssm-z790', box: '101' },
 };
 const isV2Dispatched = target => Boolean(V2_TARGETS[target]?.dispatcher);
 
-const V2_STEPS = [
-  { key: 'segment', letter: 'a', label: '分牙' },
-  { key: 'generate', letter: 'b', label: '生成牙齒' },
-  { key: 'align', letter: 'c', label: '排牙' },
-];
-const STEP_NAME = Object.fromEntries(V2_STEPS.map(s => [s.key, s.label]));
-const combinationOf = steps => V2_STEPS.filter(s => steps.includes(s.key)).map(s => s.letter).join('');
+const STEP_NAME = { segment: '分牙', generate: '生成牙根', align: '排牙' };
 
-// What a scan may be (the service reads the format from the part's name); sent gzipped.
-const V2_SCAN_FORMATS = ['stl', 'ply', 'obj', 'tri'];
-
-const gzip = async blob => new Response(blob.stream().pipeThrough(new CompressionStream('gzip'))).blob();
 const gunzip = async data => new Uint8Array(await new Response(new Blob([data]).stream()
   .pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 
@@ -93,7 +82,7 @@ const describeV2Error = error => {
  * failed | cancelled), step, waitingFor, progress {done, total} | null, summary, bundleBytes,
  * where, attempts, timings, error (one line) | null, errorCode, logTail, warnings }.
  */
-const fromBox = s => ({
+const fromBox = (s, where) => ({
   id: s.job_id,
   state: s.state,
   combination: s.combination,
@@ -104,7 +93,7 @@ const fromBox = s => ({
   summary: s.summary,
   bundleBytes: s.bundle_bytes,
   bundleSha256: s.bundle_sha256,
-  where: '95',
+  where,
   error: s.error ? `${s.error.code}${s.error.step ? `（${STEP_NAME[s.error.step] ?? s.error.step}）` : ''}：${s.error.detail}` : null,
   errorCode: s.error?.code,
   logTail: s.error?.log_tail,
@@ -155,51 +144,48 @@ const getV2Health = async target => {
 };
 
 /**
- * Queue one job. `scans` {upper: File | null, lower: File | null} when it segments (or wants the
- * scans; one jaw's alone makes a one-jaw job), `ref` (an earlier job's id, same target) for its
- * bundle, or `crowns` (a zip File, steps ['align']). `params` holds steps and the rest. Resolves
- * { id, uploadSeconds, sentBytes }.
+ * Queue one job. `parts` are its input files [{ name (upper.scan, upper.labels, bundle, crowns), file
+ * (the name the service reads the format from), blob (already packed), uploads }]; `ref` is an earlier
+ * job's id, made the same way in, for its bundle. `uploads` (a part's own object, kept by the caller)
+ * remembers where the dispatcher's S3 has the file, so the next job that takes it does not send it
+ * again. Resolves { id, uploadSeconds, sentBytes }.
  */
-const submitV2Job = async ({ target, steps, params = {}, scans = null, ref = null, crowns = null, onStage = () => {} }) => {
+const UPLOAD_KEEPS_MS = 30 * 60 * 1000;   // an upload's URL is good for an hour
+const submitV2Job = async ({ target, steps, params = {}, parts = [], ref = null, onStage = () => {} }) => {
   const body = { params: { steps, ...params } };
   if (ref) body.inputs = { bundle: `job:${ref}` };
-  const files = [];
-  if (scans) {
-    if (!scans.upper && !scans.lower) throw new Error('至少要一顎的口掃');
-    for (const jaw of ['upper', 'lower']) {
-      const file = scans[jaw];
-      if (!file) continue;
-      const ext = getFileExtension(file.name);
-      if (!V2_SCAN_FORMATS.includes(ext)) throw new Error(`${file.name}：只收 ${V2_SCAN_FORMATS.map(f => `.${f}`).join(' / ')}`);
-      files.push({ name: `${jaw}.scan`, file: `${jaw}.${ext}.gz`, blob: null, raw: file });
-    }
-    onStage('正在壓縮口掃（gzip）…');
-    for (const f of files) f.blob = await gzip(f.raw);
-  }
-  // a zip is compressed already: sent as it is
-  if (crowns) files.push({ name: 'crowns', file: 'crowns.zip', blob: crowns });
-  const sentBytes = files.reduce((sum, f) => sum + f.blob.size, 0);
   const startedAt = performance.now();
 
   if (isV2Dispatched(target)) {
-    if (files.length) {
-      onStage(`正在經這台主機把 ${(sentBytes / 1048576).toFixed(1)} MB 放上 S3…`);
-      const ups = await Promise.all(files.map(f => uploadToDispatcher(f.blob, f.file)));
-      body.inputs = { ...(body.inputs ?? {}), ...Object.fromEntries(files.map((f, i) => [f.name, ups[i].get_url])) };
-    }
+    const known = part => {
+      const at = part.uploads?.[part.file];
+      return at && Date.now() - at.at < UPLOAD_KEEPS_MS ? at.url : null;
+    };
+    const fresh = parts.filter(part => !known(part));
+    const sentBytes = fresh.reduce((sum, part) => sum + part.blob.size, 0);
+    if (fresh.length) onStage(`上傳 ${(sentBytes / 1048576).toFixed(1)} MB…`);
+    const urls = await Promise.all(parts.map(async part => {
+      const url = known(part);
+      if (url) return url;
+      const { get_url: made } = await uploadToDispatcher(part.blob, part.file);
+      if (part.uploads) part.uploads[part.file] = { url: made, at: Date.now() };
+      return made;
+    }));
+    if (parts.length) body.inputs = { ...(body.inputs ?? {}), ...Object.fromEntries(parts.map((part, i) => [part.name, urls[i]])) };
     const uploadSeconds = (performance.now() - startedAt) / 1000;
-    onStage('正在送出 job 給分派器…');
+    onStage('送出工作…');
     const view = await createDispatcherJob({ service: 'toothssm', route: 'auto', ...body });
     return { id: view.id, uploadSeconds, sentBytes };
   }
 
-  onStage(files.length ? `正在上傳 ${(sentBytes / 1048576).toFixed(2)} MB 到${V2_TARGETS[target].label}…` : '正在送出 job…');
+  const sentBytes = parts.reduce((sum, part) => sum + part.blob.size, 0);
+  onStage(parts.length ? `上傳 ${(sentBytes / 1048576).toFixed(1)} MB…` : '送出工作…');
   try {
     let response;
-    if (files.length) {
+    if (parts.length) {
       const form = new FormData();
       form.append('request', JSON.stringify(body));
-      for (const f of files) form.append(f.name, f.blob, f.file);
+      for (const part of parts) form.append(part.name, part.blob, part.file);
       response = await axios.post(`${V2_TARGETS[target].base}/v2/jobs`, form, { timeout: 10 * 60 * 1000 });
     } else {
       response = await axios.post(`${V2_TARGETS[target].base}/v2/jobs`, body, { timeout: 60000 });
@@ -215,17 +201,20 @@ const getV2Job = async (target, id, wait = 20) => {
   try {
     return fromBox((await axios.get(`${V2_TARGETS[target].base}/v2/jobs/${encodeURIComponent(id)}`, {
       params: { wait }, timeout: (wait + 30) * 1000,
-    })).data);
+    })).data, V2_TARGETS[target].box);
   } catch (error) {
     throw new Error(describeV2Error(error));
   }
 };
 
-/** Long-poll until the job ends; `onUpdate` sees every status. Resolves the last one. */
-const waitForV2Job = async (target, id, { onUpdate = () => {}, timeoutMs = 40 * 60 * 1000 } = {}) => {
+/**
+ * Poll until the job ends; `onUpdate` sees every status. Resolves the last one. An answer comes when the
+ * job's state changes or after `wait` seconds, and the step and teeth done are only in an answer.
+ */
+const waitForV2Job = async (target, id, { onUpdate = () => {}, wait = 3, timeoutMs = 40 * 60 * 1000 } = {}) => {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const s = await getV2Job(target, id);
+    const s = await getV2Job(target, id, wait);
     onUpdate(s);
     if (['succeeded', 'failed', 'cancelled'].includes(s.state)) return s;
     if (Date.now() > deadline) throw new Error(`job ${id} 超過 ${timeoutMs / 60000} 分鐘沒有完成`);
@@ -303,8 +292,6 @@ const decodeTrimp = async data => {
   if (labels.length !== count) throw new Error(`TRIMP 標記數 ${labels.length}，檔頭寫 ${count}`);
   return labels;
 };
-
-const base64Bytes = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
 
 /** A mesh member of a bundle (.tri / .ply / .stl) as a BufferGeometry. */
 const parseMesh = (name, data) => {
@@ -446,152 +433,8 @@ const readV2Bundle = async buffer => {
   };
 };
 
-/**
- * One geometry per label of a scan: { label -> BufferGeometry } (0 the gum, 11-48 a tooth, 254
- * none), cut by face from the very geometry that was uploaded (its face order is the labels').
- */
-const splitByLabels = (geometry, labels) => {
-  const position = geometry.getAttribute('position');
-  const index = geometry.getIndex();
-  const faces = index ? index.count / 3 : position.count / 3;
-  if (faces !== labels.length) {
-    throw new Error(`標記有 ${labels.length.toLocaleString()} 個，這份口掃有 ${faces.toLocaleString()} 個面：標記不屬於畫面上的口掃`);
-  }
-  const counts = new Map();
-  for (const l of labels) counts.set(l, (counts.get(l) ?? 0) + 1);
-  const out = new Map();
-  const cursor = new Map();
-  for (const [label, n] of counts) {
-    out.set(label, new Float32Array(n * 9));
-    cursor.set(label, 0);
-  }
-  const src = position.array;
-  for (let f = 0; f < faces; f++) {
-    const label = labels[f];
-    const dst = out.get(label);
-    let c = cursor.get(label);
-    for (let k = 0; k < 3; k++) {
-      const v = index ? index.array[3 * f + k] : 3 * f + k;
-      dst[c++] = src[3 * v];
-      dst[c++] = src[3 * v + 1];
-      dst[c++] = src[3 * v + 2];
-    }
-    cursor.set(label, c);
-  }
-  return new Map([...out].map(([label, array]) => {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(array, 3));
-    return [label, g];
-  }));
-};
-
 /** plan.json's 16 numbers (row-major, the scan's frame) as a Matrix4. */
 const planMatrix = numbers => new THREE.Matrix4().set(...numbers);
-
-// --- a bundle as STL (2026-12-04) ---------------------------------------------------------------
-
-// What the tab hands out as STL, so the team need not convert .tri / .trimp to look at a result;
-// the same meshes the 3D view draws (see the panel's draw), in the frame of the scans as sent.
-const STL_KINDS = {
-  segment: { label: '分牙', folder: 'segment' },
-  teeth: { label: '生成牙齒', folder: 'teeth' },
-  aligned: { label: '排牙後', folder: 'aligned' },
-};
-const STL_PART_NAME = { 0: 'gum', 254: 'unlabeled' };
-
-/** The kinds a bundle has: 分牙 with labels, 生成牙齒 with whole teeth, 排牙後 with a plan. */
-const bundleStlKinds = bundle => Object.keys(STL_KINDS).filter(kind => (kind === 'segment'
-  ? Object.keys(bundle.labels).length > 0 : kind === 'teeth' ? bundle.teeth.length > 0 : Boolean(bundle.plan)));
-
-const meshOf = geometry => ({ position: geometry.getAttribute('position').array, index: geometry.getIndex()?.array ?? null });
-
-/** A bundle's scan of one jaw as a mesh: { mesh } ({ mesh: null, why } when there is none, or it is .obj, which is not read here). */
-const bundleScanMesh = async (bundle, jaw) => {
-  const scan = await bundleScan(bundle, jaw);
-  if (!scan) return { mesh: null, why: `結果包裡沒有 scan/${jaw} 的口掃` };
-  if (scan.ext === 'obj') return { mesh: null, why: '結果包的口掃是 .obj，這裡讀不了（.stl / .ply / .tri 才讀）' };
-  return { mesh: meshOf(parseMesh(scan.name, scan.data)) };
-};
-
-const stlReadme = (bundle, kinds, jobId, notes) => {
-  const m = bundle.manifest ?? {};
-  const lines = [
-    'tooth_ssm v2 結果包轉成的 STL（eztest「AI排牙」，在瀏覽器裡轉的，內容和結果包相同）',
-    `Job ${jobId || m.job_id || '—'} · 版本 ${m.version ?? '—'} · 組合 ${m.combination ?? '—'} · 轉換時間 ${new Date().toLocaleString('zh-TW', { hour12: false })}`,
-    '',
-    '座標：全部和送出的口掃同一個座標系，單位 mm，可以直接和原始口掃疊在一起看。',
-    '<顎>：upper 上顎、lower 下顎。檔名的數字是 FDI 牙位。',
-    '',
-  ];
-  if (kinds.includes('segment')) {
-    lines.push('segment/<顎>/（分牙）：口掃照結果包的 labels/<顎>.trimp 切開。<FDI>.stl 每顆牙冠，gum.stl 牙齦，unlabeled.stl 分牙前移掉的碎片（標記 254，沒有就不附）。');
-  }
-  if (kinds.includes('teeth')) {
-    lines.push('teeth/<顎>/（生成牙齒）：結果包的 teeth/<顎>/<FDI>.tri 轉成 STL（整顆牙，含牙根）。teeth/<顎>_all.stl 是同一顎的牙放在一個檔。');
-  }
-  if (kinds.includes('aligned')) {
-    lines.push(`aligned/<顎>/（排牙後）：plan.json 每顆牙的矩陣套在${bundle.teeth.length ? '整顆牙' : '口掃切出的牙冠（這筆沒有整顆牙）'}上；`
-      + 'plan.json 沒有矩陣的牙（排牙模型不處理的）留在原位，固定牙齒的矩陣是單位矩陣。aligned/<顎>_all.stl 是同一顎的牙放在一個檔。');
-  }
-  if (notes.length) lines.push('', '沒有轉的：', ...notes.map(n => `- ${n}`));
-  return new TextEncoder().encode(`\uFEFF${lines.join('\r\n')}\r\n`);
-};
-
-/**
- * A bundle's meshes as one zip of binary STL, `kinds` some of STL_KINDS:
- *   segment/<jaw>/<fdi>.stl, gum.stl, unlabeled.stl   the scan (scan/<jaw>) cut by labels/<jaw>.trimp
- *   teeth/<jaw>/<fdi>.stl, teeth/<jaw>_all.stl         the whole teeth (teeth/<jaw>/<fdi>.tri)
- *   aligned/<jaw>/<fdi>.stl, aligned/<jaw>_all.stl     those teeth moved by plan.json's matrices, or the
- *                                                      crowns when the job has no whole teeth (as the 3D view)
- * and README.txt. Resolves { blob, files (STL count), notes (what was left out, and why) }.
- */
-const bundleStlZip = async (bundle, kinds, { jobId = '' } = {}) => {
-  const entries = [];
-  const notes = [];
-  const hasTeeth = bundle.teeth.length > 0;
-  const tag = `tooth_ssm v2 job ${jobId}`;
-  for (const jaw of ['upper', 'lower']) {
-    const labels = bundle.labels[jaw];
-    const moves = new Map((bundle.plan?.jaws?.[jaw]?.teeth ?? []).map(t => [t.fdi, t.matrix]));
-    const teeth = bundle.teeth.filter(t => t.jaw === jaw).sort((a, b) => a.fdi - b.fdi);
-    const wantsAligned = kinds.includes('aligned') && bundle.plan && (hasTeeth ? teeth.length : labels);
-    const needsScan = labels && (kinds.includes('segment') || (wantsAligned && !hasTeeth));
-    const { mesh: scan, why } = needsScan ? await bundleScanMesh(bundle, jaw) : { mesh: null };
-    if (needsScan && !scan) {
-      notes.push(`${jaw === 'upper' ? '上顎' : '下顎'}：${why}，這一顎沒有分牙${wantsAligned && !hasTeeth ? '和排牙後' : ''}的 STL`);
-    }
-    if (kinds.includes('segment') && scan) {
-      for (const [label, stl] of stlByLabels(scan, labels, { header: label => `${tag} segment ${jaw} ${label}` })) {
-        entries.push({ name: `segment/${jaw}/${STL_PART_NAME[label] ?? label}.stl`, data: stl });
-      }
-    }
-    if (kinds.includes('teeth') && teeth.length) {
-      const stls = teeth.map(t => stlOf(meshOf(t.geometry), { header: `${tag} tooth ${t.fdi}` }));
-      teeth.forEach((t, i) => entries.push({ name: `teeth/${jaw}/${t.fdi}.stl`, data: stls[i] }));
-      entries.push({ name: `teeth/${jaw}_all.stl`, data: mergeStl(stls, `${tag} teeth ${jaw}`) });
-    }
-    if (wantsAligned) {
-      let moved;
-      if (hasTeeth) {
-        moved = teeth.map(t => [t.fdi, stlOf(meshOf(t.geometry), { matrix: moves.get(t.fdi) ?? null, header: `${tag} aligned ${t.fdi}` })]);
-      } else if (scan) {
-        moved = [...stlByLabels(scan, labels, {
-          keep: label => label !== 0 && label !== 254,
-          matrixOf: label => moves.get(label) ?? null,
-          header: label => `${tag} aligned ${label}`,
-        })];
-      }
-      if (moved?.length) {
-        for (const [fdi, stl] of moved) entries.push({ name: `aligned/${jaw}/${fdi}.stl`, data: stl });
-        entries.push({ name: `aligned/${jaw}_all.stl`, data: mergeStl(moved.map(([, stl]) => stl), `${tag} aligned ${jaw}`) });
-      }
-    }
-  }
-  if (!entries.length) throw new Error(`這個結果包沒有可以轉的網格${notes.length ? `：${notes.join('；')}` : ''}`);
-  const files = entries.length;
-  entries.unshift({ name: 'README.txt', data: stlReadme(bundle, kinds, jobId, notes) });
-  return { blob: await zipFiles(entries), files, notes };
-};
 
 /**
  * A direction typed as three numbers ("0, 0, 1", "0 0 1", "[0,0,1]") -> [x, y, z], or null when it is
@@ -614,17 +457,10 @@ const angleDeg = (a, b) => {
 
 export {
   STEP_NAME,
-  STL_KINDS,
-  V2_SCAN_FORMATS,
-  V2_STEPS,
   V2_TARGETS,
   angleDeg,
-  base64Bytes,
   boxLabel,
   bundleScanFile,
-  bundleStlKinds,
-  bundleStlZip,
-  combinationOf,
   decodeTrimp,
   deleteV2Job,
   fetchV2Bundle,
@@ -634,7 +470,6 @@ export {
   planMatrix,
   readCrownsZip,
   readV2Bundle,
-  splitByLabels,
   submitV2Job,
   waitForV2Job,
 };

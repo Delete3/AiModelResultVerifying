@@ -5,11 +5,11 @@ import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import Editor from '../Editor';
 import { loadGeometry } from '../loader/loadGeometry';
 
-// The "AI排牙" tab: an orthodontic case's two arch scans and what tooth_ssm (htyau/ssm_project)
+// The API v1 panel of the AI分牙・排牙 tab: an orthodontic case's two arch scans and what tooth_ssm (htyau/ssm_project)
 // makes of them -- the segmented crowns, whole teeth with generated roots, and the same teeth
 // after the alignment model has moved them.
 //
-// Like the model preview (layer 1) and AI分牙 (layer 2), it shares the one scene and camera
+// Like the model preview (layer 1) and that tab's flow (layer 2, ortho/OrthoScene.js), it shares the one scene and camera
 // with the other tabs but draws on a layer of its own, so the design tab's case is out of
 // sight here and untouched, and each side keeps its own view across tab switches.
 const TOOTHALIGN_LAYER = 3;

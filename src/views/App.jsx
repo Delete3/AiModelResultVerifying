@@ -8,14 +8,16 @@ import Editor from '../utils/Editor';
 import CaseScene, { jawOfFdi } from '../utils/function/CaseScene';
 import CheckGroundTrue from '../utils/function/CheckGroundTrue';
 import MarginEditor from '../utils/function/margin-editor/MarginEditor';
+import OrthoScene from '../utils/function/ortho/OrthoScene';
 import PreviewScene from '../utils/function/PreviewScene';
 import ScanBodyScene from '../utils/function/ScanBodyScene';
 import ToothAlignScene from '../utils/function/ToothAlignScene';
-import ToothSegScene from '../utils/function/ToothSegScene';
 import { useCaseScene } from '../utils/tool/useStores';
 import DesignPanel from './design/DesignPanel';
 import DirectFlowToothPanel from './advanced/DirectFlowToothPanel';
 import LegacyTools from './legacy/LegacyTools';
+import OrthoOverlay from './ortho/OrthoOverlay';
+import OrthoTab from './ortho/OrthoTab';
 import PreviewOverlay from './preview/PreviewOverlay';
 import PreviewPanel from './preview/PreviewPanel';
 import ScanBodyPanel, { ScanBodyLegend } from './scanbody/ScanBodyPanel';
@@ -23,9 +25,6 @@ import SceneOverlay from './SceneOverlay';
 import TeethIdMarkers from './teethid/teethIdMarkers';
 import TeethIdPanel from './teethid/TeethIdPanel';
 import ToothAlignOverlay from './toothalign/ToothAlignOverlay';
-import ToothAlignPanel from './toothalign/ToothAlignPanel';
-import ToothSegOverlay from './toothseg/ToothSegOverlay';
-import ToothSegPanel from './toothseg/ToothSegPanel';
 
 function App({ appSwitcher }) {
   const containerRef = useRef();
@@ -33,6 +32,9 @@ function App({ appSwitcher }) {
   const [fdi, setFdi] = useState(null);
   const [allToothFdi, setAllToothFdi] = useState('');
   const [tab, setTab] = useState('design');
+  // AI分牙・排牙 has its flow and, one link away, API v1's panel, each with a view of its own
+  const [orthoV1, setOrthoV1] = useState(false);
+  const view = tab === 'ortho' && orthoV1 ? 'toothalign' : tab;
   const scene = useCaseScene();
   const prepJaw = jawOfFdi(fdi);
 
@@ -48,26 +50,26 @@ function App({ appSwitcher }) {
     // After the lights and the axes exist: each puts them on its own layer too.
     PreviewScene.init();
     ScanBodyScene.init();
-    ToothSegScene.init();
+    OrthoScene.init();
     ToothAlignScene.init();
   }, []);
 
-  // The model preview, 掃描桿定位, AI分牙 and AI排牙 tabs each have the view to themselves, on their own layer;
-  // every other tab shows the case. Leave before entering: each one saves the camera view it
-  // hands back, so the tab being left has to go first.
+  // The model preview, 掃描桿定位 and AI分牙・排牙 (its flow, and API v1's panel) each have the view to
+  // themselves, on their own layer; every other tab shows the case. Leave before entering: each one
+  // saves the camera view it hands back, so the one being left has to go first.
   useEffect(() => {
-    if (tab !== 'preview') PreviewScene.setActive(false);
-    if (tab !== 'scanbody') ScanBodyScene.setActive(false);
-    if (tab !== 'toothseg') ToothSegScene.setActive(false);
-    if (tab !== 'toothalign') ToothAlignScene.setActive(false);
-    if (tab === 'preview') PreviewScene.setActive(true);
-    if (tab === 'scanbody') ScanBodyScene.setActive(true);
-    if (tab === 'toothseg') ToothSegScene.setActive(true);
-    if (tab === 'toothalign') ToothAlignScene.setActive(true);
-    MarginEditor.setSuspended(['preview', 'scanbody', 'toothseg', 'toothalign'].includes(tab));
+    if (view !== 'preview') PreviewScene.setActive(false);
+    if (view !== 'scanbody') ScanBodyScene.setActive(false);
+    if (view !== 'ortho') OrthoScene.setActive(false);
+    if (view !== 'toothalign') ToothAlignScene.setActive(false);
+    if (view === 'preview') PreviewScene.setActive(true);
+    if (view === 'scanbody') ScanBodyScene.setActive(true);
+    if (view === 'ortho') OrthoScene.setActive(true);
+    if (view === 'toothalign') ToothAlignScene.setActive(true);
+    MarginEditor.setSuspended(['preview', 'scanbody', 'ortho', 'toothalign'].includes(view));
     // AI齒位 shows the case (layer 0) with its own labels on it, only while it is open.
-    TeethIdMarkers.setActive(tab === 'teethid');
-  }, [tab]);
+    TeethIdMarkers.setActive(view === 'teethid');
+  }, [view]);
 
   // The margin is drawn on the arch that holds the tooth. While the FDI field holds
   // something that is not an FDI yet -- "3" on the way to "36" -- keep whatever is attached,
@@ -138,20 +140,13 @@ function App({ appSwitcher }) {
                   children: <DirectFlowToothPanel fdi={fdi} prepJaw={prepJaw} />,
                 },
                 {
-                  // The orthodontic team's ToothRoot on the Chiayi box: AI tooth
-                  // segmentation and root generation. Its own layer and its own pair of
-                  // scans (or the design tab's, one click away).
-                  key: 'toothseg',
-                  label: 'AI分牙',
-                  children: <ToothSegPanel />,
-                },
-                {
-                  // The orthodontic team's tooth_ssm (htyau/ssm_project) on this box (and the
-                  // Chiayi box once it is deployed there): segmentation, whole teeth with
-                  // roots, and the alignment model's arrangement. Its own layer and scans.
-                  key: 'toothalign',
-                  label: 'AI排牙',
-                  children: <ToothAlignPanel />,
+                  // Segmentation, roots and arrangement of an orthodontic case in one flow
+                  // (2026-12-22), each step by the method chosen for it: tooth_ssm, ToothRoot,
+                  // TSegNet. Two tabs until then (AI分牙, AI排牙). Its own layer and its own pair
+                  // of scans (or the design tab's, one click away).
+                  key: 'ortho',
+                  label: 'AI分牙・排牙',
+                  children: <OrthoTab v1={orthoV1} onV1={setOrthoV1} />,
                 },
                 {
                   key: 'legacy',
@@ -163,10 +158,10 @@ function App({ appSwitcher }) {
           </aside>
           <main className='viewport'>
             <div ref={containerRef} className='editor' />
-            {tab === 'preview' ? <PreviewOverlay />
-              : tab === 'scanbody' ? <ScanBodyLegend />
-              : tab === 'toothseg' ? <ToothSegOverlay />
-                : tab === 'toothalign' ? <ToothAlignOverlay /> : <SceneOverlay />}
+            {view === 'preview' ? <PreviewOverlay />
+              : view === 'scanbody' ? <ScanBodyLegend />
+                : view === 'ortho' ? <OrthoOverlay />
+                  : view === 'toothalign' ? <ToothAlignOverlay /> : <SceneOverlay />}
           </main>
         </div>
       </Spin>

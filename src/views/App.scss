@@ -806,7 +806,7 @@ $muted: #6b7280;
   }
 }
 
-// --- AI分牙 tab ---------------------------------------------------------------------------
+// --- AI分牙・排牙 tab ---------------------------------------------------------------------------
 
 .toothseg-timing {
   display: flex;
@@ -898,6 +898,231 @@ $muted: #6b7280;
   }
 }
 
+// AI分牙・排牙: the three steps, each a row with its method, state and seconds
+.ortho-mode {
+  margin-left: auto;
+  font-weight: 400;
+}
+
+.ortho-until {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-bottom: 10px;
+  font-size: 12px;
+}
+
+.ortho-label {
+  color: $muted;
+}
+
+.ortho-step {
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border: 1px solid $border;
+  border-radius: 8px;
+  background: #fafafa;
+
+  &.running {
+    border-color: #ffc078;
+    background: #fff9f2;
+  }
+
+  &.off,
+  &.skip {
+    color: #9ca3af;
+    border-style: dashed;
+    background: #fff;
+  }
+}
+
+.ortho-step-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.ortho-step-n {
+  flex: 0 0 18px;
+  text-align: center;
+  color: $muted;
+
+  .done & {
+    color: #2f9e44;
+  }
+}
+
+.ortho-step-right {
+  margin-left: auto;
+  font-size: 12px;
+  color: $muted;
+  text-align: right;
+}
+
+.ortho-step-body {
+  margin: 6px 0 0 26px;
+
+  .field-row {
+    margin: 8px 0 0;
+  }
+}
+
+.ortho-method {
+  display: flex;
+  align-items: center;
+
+  .ant-select {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.ortho-only {
+  flex: 1;
+  font-size: 13px;
+}
+
+.ortho-more {
+  flex: none;
+}
+
+.ortho-note {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: $muted;
+}
+
+.ortho-block {
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.ortho-run {
+  margin-top: 10px;
+}
+
+.ortho-help {
+  border-bottom: 1px dashed #999;
+  cursor: help;
+}
+
+.ortho-fdi {
+  margin-right: 6px;
+  white-space: nowrap;
+}
+
+.ortho-chart {
+  margin: 6px 0;
+
+  .ortho-chart-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+
+    + .ortho-chart-row {
+      margin-top: 4px;
+      padding-top: 4px;
+      border-top: 1px solid #bbb;
+    }
+
+    > div {
+      display: grid;
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+      gap: 1px;
+    }
+  }
+
+  .ant-tag {
+    margin: 0;
+    padding: 0;
+    border: 1px solid #d9d9d9;
+    font-size: 11px;
+    text-align: center;
+
+    &.absent {
+      opacity: 0.4;
+    }
+  }
+}
+
+.ortho-steps,
+.ortho-compare {
+  margin-bottom: 6px;
+
+  th:nth-child(-n + 3),
+  td:nth-child(-n + 3) {
+    text-align: left;
+  }
+}
+
+.ortho-compare {
+  table-layout: fixed;
+
+  th,
+  td {
+    text-align: right !important;
+  }
+
+  th:first-child,
+  td:first-child {
+    text-align: left !important;
+  }
+}
+
+.ortho-total td {
+  font-weight: 600;
+}
+
+.ortho-mark {
+  margin: 0 0 0 4px;
+  padding: 0 3px;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.ortho-downloads {
+  align-items: center;
+  font-size: 12px;
+
+  > span {
+    width: 48px;
+    color: $muted;
+  }
+}
+
+.ortho-stages {
+  margin-bottom: 8px;
+}
+
+.ortho-detail {
+  margin-top: 6px;
+  max-height: 160px;
+  overflow: auto;
+  font-size: 11px;
+  color: $muted;
+}
+
+.ortho-services {
+  padding-bottom: 8px;
+}
+
+.ortho-v1-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding-bottom: 8px;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 10px;
+  font-size: 12px;
+  color: $muted;
+}
+
 // --- eztest's pages: the viewer and the Fussen workbench (Root.jsx) --------------------------
 
 .app-page {
@@ -980,7 +1205,7 @@ $muted: #6b7280;
   border: 0;
 }
 
-// The API documents of the AI排牙 and 牙冠設計 tabs (docs/ApiDocs.jsx, docs/MarkdownView.jsx).
+// The API documents of the AI分牙・排牙 and 牙冠設計 tabs (docs/ApiDocs.jsx, docs/MarkdownView.jsx).
 .api-docs-bar {
   margin: 0 0 10px;
   padding: 8px 10px;

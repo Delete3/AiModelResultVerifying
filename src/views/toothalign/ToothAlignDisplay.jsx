@@ -5,18 +5,17 @@ import ToothAlignScene, { CROWN_HEX, ROOT_HEX } from '../../utils/function/Tooth
 import { useToothAlignScene } from '../../utils/tool/useStores';
 
 /**
- * The AI排牙 tab's 顯示 section, for API v1 and v2 alike: which stage of the case is drawn, which
- * jaws, the gum, the ghost's opacity and how the teeth are coloured. `sourceColors` false hides
- * the crown / root colouring (v2's teeth carry no colours).
+ * The API v1 panel's 顯示 section: which stage of the case is drawn, which jaws, the gum, the ghost's
+ * opacity and how the teeth are coloured.
  */
-const ToothAlignDisplay = ({ sourceColors = true, teethLabel = '排牙前' }) => {
+const ToothAlignDisplay = () => {
   const view = useToothAlignScene();
   return <section className='panel-section'>
     <div className='section-title'>顯示</div>
     <Radio.Group size='small' value={view.stage} onChange={e => ToothAlignScene.setStage(e.target.value)}>
       <Radio.Button value='raw' disabled={!view.hasRaw}>原始口掃</Radio.Button>
       <Radio.Button value='seg' disabled={!view.crownCount}>分牙</Radio.Button>
-      <Radio.Button value='teeth' disabled={!view.teethCount}>{teethLabel}</Radio.Button>
+      <Radio.Button value='teeth' disabled={!view.teethCount}>排牙前</Radio.Button>
       <Radio.Button value='aligned' disabled={!view.alignedCount}>排牙後</Radio.Button>
       <Radio.Button value='compare' disabled={!view.alignedCount}>前後對照</Radio.Button>
     </Radio.Group>
@@ -31,7 +30,7 @@ const ToothAlignDisplay = ({ sourceColors = true, teethLabel = '排牙前' }) =>
       <Slider min={0} max={100} value={Math.round(view.ghostOpacity * 100)} onChange={v => ToothAlignScene.setGhostOpacity(v / 100)} />
       <span className='preview-percent'>{Math.round(view.ghostOpacity * 100)}%</span>
     </div>}
-    {sourceColors && ['teeth', 'aligned', 'compare'].includes(view.stage) && <>
+    {['teeth', 'aligned', 'compare'].includes(view.stage) && <>
       <div className='toothseg-switches'>
         <span>牙齒顏色</span>
         <Radio.Group size='small' value={view.teethColor} onChange={e => ToothAlignScene.setTeethColor(e.target.value)}>

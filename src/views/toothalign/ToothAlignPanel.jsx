@@ -1,6 +1,6 @@
 /* eslint-disable react/prop-types -- props are documented at each component; no prop-types dependency here */
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Progress, Radio, Select, Tag, Tooltip, Upload } from 'antd';
+import { Alert, Button, Progress, Select, Tag, Tooltip, Upload } from 'antd';
 
 import CaseScene from '../../utils/function/CaseScene';
 import ToothAlignScene from '../../utils/function/ToothAlignScene';
@@ -26,7 +26,6 @@ import {
 } from '../../utils/function/ToothSsmApi';
 import { downloadBlob, useCaseScene } from '../../utils/tool/useStores';
 import ToothAlignDisplay from './ToothAlignDisplay';
-import ToothAlignV2Panel from './ToothAlignV2Panel';
 import ToothSsmDocs from './ToothSsmDocs';
 
 const JAW_NAME = { upper: '上顎', lower: '下顎' };
@@ -85,7 +84,7 @@ const pooled = async (tasks, size = 6) => {
 };
 
 /**
- * The "AI排牙" tab: tooth_ssm (htyau/ssm_project), the orthodontic team's AI tooth arrangement.
+ * The API v1 panel of the AI分牙・排牙 tab: tooth_ssm (htyau/ssm_project), the orthodontic team's AI tooth arrangement.
  *
  *   step 1  分牙   YOLOv11-seg on 25 rendered views, back-projected onto the scan, FDI order by
  *                  a Viterbi chain; then, if both jaws face the same way, the upper is re-posed
@@ -671,28 +670,4 @@ const ToothAlignV1Panel = () => {
   </div>;
 };
 
-/**
- * The AI排牙 tab: tooth_ssm's API v1 (the panel above, what the orthodontic team calls today) or
- * API v2 (ToothAlignV2Panel: any of segment, generate and align in one job, 2026-11-11). Each
- * shows the documents (both guides and the change log); switching clears the scene, and each panel
- * starts afresh.
- */
-const ToothAlignPanel = () => {
-  const [api, setApi] = useState('v1');
-  const choose = value => {
-    ToothAlignScene.clearAll();
-    setApi(value);
-  };
-  return <>
-    <div className='toothseg-switches' style={{ padding: '8px 12px 0', fontSize: 13 }}>
-      <b>API 版本</b>
-      <Radio.Group size='small' value={api} onChange={e => choose(e.target.value)}>
-        <Radio.Button value='v1'>v1（正式）</Radio.Button>
-        <Radio.Button value='v2'>v2（試接中）</Radio.Button>
-      </Radio.Group>
-    </div>
-    {api === 'v1' ? <ToothAlignV1Panel key='v1' /> : <ToothAlignV2Panel key='v2' />}
-  </>;
-};
-
-export default ToothAlignPanel;
+export default ToothAlignV1Panel;

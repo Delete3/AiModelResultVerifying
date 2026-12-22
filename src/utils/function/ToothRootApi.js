@@ -1,7 +1,5 @@
 import axios from 'axios';
 
-import { getFileExtension } from '../tool/StringProcessing.js';
-
 // ToothRoot: the orthodontic team's AI tooth segmentation (archnorm + a 25-view 2D U-Net) and
 // root generation (an SDF autoencoder + rectified flow). htyau/ToothRoot, served by
 // deploy/deploy_api.py on two boxes with the same API and defaults.
@@ -13,16 +11,10 @@ import { getFileExtension } from '../tool/StringProcessing.js';
 // 2026-10-12 until 2026-11-17, when it was stopped to free that card for the HeyGears crown (the
 // user); its image and data are kept on the box.
 const TOOTHROOT_TARGETS = {
-  rtx5090: { label: '嘉義 5090', base: '/api/toothroot-rtx5090', box: '嘉義 5090' },
+  rtx5090: { label: '嘉義 5090', base: '/api/toothroot-rtx5090' },
 };
 
 const baseOf = target => (TOOTHROOT_TARGETS[target] ?? TOOTHROOT_TARGETS.rtx5090).base;
-
-// What the service reads (it picks the reader from the name). Anything may also be sent
-// gzipped as <name>.gz, which is what upload() does with every scan: an arch STL is ~20-30 MB
-// and the uplink from this office is ~35 Mbps.
-const TOOTHROOT_FORMATS = ['stl', 'ply', 'obj', 'tri'];
-const TOOTHROOT_ACCEPT = TOOTHROOT_FORMATS.map(format => `.${format}`).join(',');
 
 const describeHttpError = error => {
   const data = error.response?.data;
@@ -45,12 +37,6 @@ const describeHttpError = error => {
   return detail ? `${status ? `${status}：` : ''}${detail}` : (error.message || '連線失敗');
 };
 
-/** gzip in the browser. Roughly halves an STL or PLY for well under a second of CPU. */
-const gzipFile = async file => {
-  const stream = file.stream().pipeThrough(new CompressionStream('gzip'));
-  return new Response(stream).blob();
-};
-
 /** /health answers 503 with a body after a CUDA fault; that body is the useful part. */
 const getToothRootHealth = async target => {
   try {
@@ -63,45 +49,34 @@ const getToothRootHealth = async target => {
   }
 };
 
-const getToothRootInfo = async target => (await axios.get(`${baseOf(target)}/`, { timeout: 20000 })).data;
-
 /**
- * Upload one or both arches and queue a job. `roots` false stops after the segmentation.
+ * Upload one or both arches and queue a job. `scans` is { upper, lower }, each a gzipped Inteware .tri
+ * (orthoScan's packScan) or null; the service picks its reader from the part's name. `roots` false
+ * stops after the segmentation.
  *
  * One arch is enough since 2026-10-08: the opposing jaw only seeded the sign of the
  * crown->apex axis, which ToothRoot's vote over the crowns' own shapes overrides anyway. What
  * one arch loses is the automatic upper/lower swap check, which compares the two.
- * @returns {{ jobId: string, uploadSeconds: number, sentBytes: number, rawBytes: number }}
+ * @returns {{ jobId: string, uploadSeconds: number, sentBytes: number }}
  */
-const submitToothRootJob = async ({ target, upper, lower, roots = true, res = 192, swap = 'auto', seed = 0, onStage = () => {} }) => {
-  const scans = [['upper', upper], ['lower', lower]].filter(([, file]) => file);
-  if (!scans.length) throw new Error('至少要一顎的口掃');
-  for (const [, file] of scans) {
-    if (!TOOTHROOT_FORMATS.includes(getFileExtension(file.name))) {
-      throw new Error(`${file.name}：只收 ${TOOTHROOT_FORMATS.map(f => `.${f}`).join(' / ')}`);
-    }
-  }
-  onStage('正在壓縮口掃（gzip）…');
-  const packed = await Promise.all(scans.map(([, file]) => gzipFile(file)));
-  const rawBytes = scans.reduce((sum, [, file]) => sum + file.size, 0);
-  const sentBytes = packed.reduce((sum, blob) => sum + blob.size, 0);
-  if (sentBytes > 95 * 1024 * 1024) {
-    throw new Error(`壓縮後仍有 ${(sentBytes / 1048576).toFixed(0)} MB，超過 Cloudflare 的 100 MB 上限`);
-  }
-
+const submitToothRootJob = async ({ target, scans, roots = true, res = 192, swap = 'auto', seed = 0, onStage = () => {} }) => {
   const form = new FormData();
-  scans.forEach(([jaw, file], i) => form.append(jaw, packed[i], `${jaw}.${getFileExtension(file.name)}.gz`));
+  let sentBytes = 0;
+  for (const jaw of ['upper', 'lower']) {
+    if (!scans[jaw]) continue;
+    form.append(jaw, scans[jaw], `${jaw}.tri.gz`);
+    sentBytes += scans[jaw].size;
+  }
   form.append('roots', roots ? '1' : '0');
   form.append('res', String(res));
   form.append('swap', swap);
   form.append('seed', String(seed));
 
-  const box = (TOOTHROOT_TARGETS[target] ?? TOOTHROOT_TARGETS.rtx5090).box;
-  onStage(`正在上傳 ${(sentBytes / 1048576).toFixed(1)} MB 到${box}（原檔 ${(rawBytes / 1048576).toFixed(1)} MB）…`);
+  onStage(`上傳 ${(sentBytes / 1048576).toFixed(1)} MB…`);
   const startedAt = performance.now();
   try {
     const response = await axios.post(`${baseOf(target)}/v1/jobs`, form, { timeout: 10 * 60 * 1000 });
-    return { jobId: response.data.job_id, uploadSeconds: (performance.now() - startedAt) / 1000, sentBytes, rawBytes };
+    return { jobId: response.data.job_id, uploadSeconds: (performance.now() - startedAt) / 1000, sentBytes };
   } catch (error) {
     throw new Error(describeHttpError(error));
   }
@@ -172,14 +147,11 @@ const fetchToothRootArchive = async (target, jobId) => {
 const deleteToothRootJob = (target, jobId) => axios.delete(`${baseOf(target)}/v1/jobs/${jobId}`, { timeout: 20000 }).catch(() => {});
 
 export {
-  TOOTHROOT_ACCEPT,
-  TOOTHROOT_FORMATS,
   TOOTHROOT_TARGETS,
   deleteToothRootJob,
   fetchToothRootArchive,
   fetchToothRootFile,
   getToothRootHealth,
-  getToothRootInfo,
   rerunToothRootRoots,
   submitToothRootJob,
   waitForToothRootJob,
