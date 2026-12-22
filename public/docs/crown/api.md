@@ -1,6 +1,6 @@
 # 牙冠設計 API 串接說明
 
-文件版本：2026-12-15 下午（**支台齒可以換參數重建、不重跑 AI**：`inputs.rebuild_from`，經分派器約 2 秒，牙冠不變；見「無支台齒與支台齒」→「換支台齒參數重建」與改接清單第 12 項）。之前：2026-12-15（**牙冠預設改成 v4＋咬合面紋路**：不帶 `crown_model` 時，小臼齒、大臼齒用 v4 模型加紋路，其他牙位照舊用 v3；原本的 `heygears` 改名 `v4`（舊名照收），`heygears_v1` 下架。見「牙冠模型」）。之前：2026-12-14（支台齒的植體位置、軸向可以直接用「掃描桿定位」分頁的 `mode: scanbody` 結果，見「無支台齒與支台齒」與改接清單第 11 項。API 本身沒有改）。之前：2026-12-03（支台齒還在依 QC 回饋調整的參數從文件拿掉，請不要送，見「無支台齒與支台齒」；改正 `cutback` 前牙、後牙的預設做法與 `mode=stump` 離對咬的預設；寫清楚 `stump_height_mm` 2026-12-02 起的意思。API 本身沒有改）。之前：2026-12-02 晚上（改寫成以新寫法為主：最前面加「改接清單」、使用流程與範例改用 `mode`、上下顎不用先標、一筆多顆；補上 `auto_orient=false` 兩顎要用同一個旋轉、帶座標的參數也要在轉過的座標，`inputs.scans` 不能和 `margin_pts`、`stump_url` 一起送，一筆多顆時 `all_tooth_numbers` 要自己填。API 本身沒有改）。之前：2026-12-02（支台齒照 QC 修整：齦下深度、尖端圓角、前牙舌側補直、修平順、肩台帶，資料庫支台齒的高度從牙冠定，見「無支台齒與支台齒」；`mode`、一筆多顆、不給齒位由 AI 判、口掃 AI、`auto_orient=false`、指出上下顎檔案放反，兩站都有；margin AI 換新模型，見「更新內容」）。之前：2026-11-18 傍晚（PEEK abut 的外壁下緣也整理成一圈）；2026-11-18 下午（支台齒 `mode=stump`：預設多回牙冠外壁、`outputs` 選要哪些檔、收掃描桿的位置與軸向、送回改過的支台齒重做外壁（`stump_shape=supplied`）、回報外壁厚度；外壁下緣整理成一圈）；2026-11-18 呼叫方式改以 **AI 分派器**為主，直連主機的方式移到最後一節「直連主機（舊方式）」；2026-11-18 補上支台齒 `mode=stump` 與無支台齒的 `stump_shape`；2026-11-17 台中也有 `crown_model=heygears`、`occlusal_detail`；2026-11-11 `crown_model=heygears` 換成新版模型，`occlusal_detail=1` 改上 HeyGears 咬合面紋路，舊版暫時保留為 `heygears_v1`；2026-11-04 貼合鄰牙不再留下折痕、新增 `occlusal_detail`；2026-11-03 新增 `crown_model=heygears`。每次 API 更新的內容，見同一處的「更新內容」（changelog.md）。
+文件版本：2026-12-22（**請保管 `job_id`**，回報問題時要靠它，見「保管 `job_id`」和改接清單第 13 項；每筆單會另存一份，只用來查問題）。之前：2026-12-15 下午（**支台齒可以換參數重建、不重跑 AI**：`inputs.rebuild_from`，經分派器約 2 秒，牙冠不變；見「無支台齒與支台齒」→「換支台齒參數重建」與改接清單第 12 項）。之前：2026-12-15（**牙冠預設改成 v4＋咬合面紋路**：不帶 `crown_model` 時，小臼齒、大臼齒用 v4 模型加紋路，其他牙位照舊用 v3；原本的 `heygears` 改名 `v4`（舊名照收），`heygears_v1` 下架。見「牙冠模型」）。之前：2026-12-14（支台齒的植體位置、軸向可以直接用「掃描桿定位」分頁的 `mode: scanbody` 結果，見「無支台齒與支台齒」與改接清單第 11 項。API 本身沒有改）。之前：2026-12-03（支台齒還在依 QC 回饋調整的參數從文件拿掉，請不要送，見「無支台齒與支台齒」；改正 `cutback` 前牙、後牙的預設做法與 `mode=stump` 離對咬的預設；寫清楚 `stump_height_mm` 2026-12-02 起的意思。API 本身沒有改）。之前：2026-12-02 晚上（改寫成以新寫法為主：最前面加「改接清單」、使用流程與範例改用 `mode`、上下顎不用先標、一筆多顆；補上 `auto_orient=false` 兩顎要用同一個旋轉、帶座標的參數也要在轉過的座標，`inputs.scans` 不能和 `margin_pts`、`stump_url` 一起送，一筆多顆時 `all_tooth_numbers` 要自己填。API 本身沒有改）。之前：2026-12-02（支台齒照 QC 修整：齦下深度、尖端圓角、前牙舌側補直、修平順、肩台帶，資料庫支台齒的高度從牙冠定，見「無支台齒與支台齒」；`mode`、一筆多顆、不給齒位由 AI 判、口掃 AI、`auto_orient=false`、指出上下顎檔案放反，兩站都有；margin AI 換新模型，見「更新內容」）。之前：2026-11-18 傍晚（PEEK abut 的外壁下緣也整理成一圈）；2026-11-18 下午（支台齒 `mode=stump`：預設多回牙冠外壁、`outputs` 選要哪些檔、收掃描桿的位置與軸向、送回改過的支台齒重做外壁（`stump_shape=supplied`）、回報外壁厚度；外壁下緣整理成一圈）；2026-11-18 呼叫方式改以 **AI 分派器**為主，直連主機的方式移到最後一節「直連主機（舊方式）」；2026-11-18 補上支台齒 `mode=stump` 與無支台齒的 `stump_shape`；2026-11-17 台中也有 `crown_model=heygears`、`occlusal_detail`；2026-11-11 `crown_model=heygears` 換成新版模型，`occlusal_detail=1` 改上 HeyGears 咬合面紋路，舊版暫時保留為 `heygears_v1`；2026-11-04 貼合鄰牙不再留下折痕、新增 `occlusal_detail`；2026-11-03 新增 `crown_model=heygears`。每次 API 更新的內容，見同一處的「更新內容」（changelog.md）。
 
 上傳一組上下顎口掃和要做牙冠的牙位（FDI），服務會自動擺正口掃、預測 margin（也可以用你畫好的 margin）、生成牙冠，最後回傳一個 zip。還沒有支台齒的位置（例如植體）也能做牙冠外壁（`no_abutment`），或做支台齒加上面的牙冠外壁（`mode=stump`），也能送回你們改過的支台齒重做牙冠外壁，見「無支台齒與支台齒」。
 
@@ -28,8 +28,9 @@
 | 10 | 支台齒形狀要自己修 | `mode: stump`（`library`、`cutback`）2026-12-02 起預設就照 QC 修整，形狀由服務決定，**不要送修整的參數**；要讓技師調齦下深度就送 `gingival_depth_*`，指定高度送 `stump_height_mm`（見「無支台齒與支台齒」） | `manifest.json` 有 `stump.finish` |
 | 11 | 支台齒的植體位置、軸向由人在畫面上點三點 | 先送 `mode: scanbody`（2026-12-14 起，正式站），人確認後把 `platform: library` 那支的 `implant_position`、`implant_axis` 寫成 `"x,y,z"` 送進 `mode: stump`，不用轉座標。`O_M_M`、`O_R_M` 照舊手動三點。詳見「掃描桿定位」分頁的「API 串接文件」 | `manifest.json` 的 `stump.axis_source` 是 `implant_axis`，`stump.implant` 沒有「離 margin 太遠」的警告 |
 | 12 | 技師改支台齒的肩台寬、高度、內縮量時，重送整筆 `mode: stump`（經分派器約 7 秒，牙冠也會變） | `mode: stump`＋`inputs.rebuild_from: "job:<上一筆>"`＋要改的支台齒參數（2026-12-15 起，見「換支台齒參數重建」）；不重跑 AI，牙冠不變，約 2 秒 | 結果 `manifest.json` 有 `rebuilt_from`，`crown.ply` 和上一筆逐位元組相同 |
+| 13 | 沒有存 `job_id`，回報問題時找不到是哪一筆 | 每筆 job 的 `job_id` 和病例存在一起，建議至少保留半年，失敗的也要存（見「保管 `job_id`」） | 在你們的系統打開一個舊病例，查得到每一筆的 `job_id` |
 
-第 1–3、5、6 項是建議一定要接的；第 4 項只在你們的口掃本來就轉到擺正座標時才有用；第 7–12 項看你們的畫面要不要用。
+第 1–3、5、6、13 項是建議一定要接的；第 4 項只在你們的口掃本來就轉到擺正座標時才有用；第 7–12 項看你們的畫面要不要用。
 
 ## 經分派器和直連主機的差別
 
@@ -69,10 +70,11 @@
 
 1. **放口掃**：`POST /v2/uploads`，body `{"filename": "scan1.tri.gz"}`，回 `put_url`、`get_url`。15 分鐘內把檔案原樣 `PUT` 到 `put_url`，建 job 時給 `get_url`（1 小時內有效，同一個網址可以給好幾筆 job）。兩份口掃各要一組；檔名不用寫上下顎。
 2. **判上下顎、擺正、建議齒位**：`POST /v2/jobs`，`{"mode": "sites", "inputs": {"scans": ["<get_url 1>", "<get_url 2>"]}}`，約 1 秒，答案直接在 job 的 `result`（見「口掃 AI」）。在畫面上讓使用者確認上下顎和要做的齒位；有 `arch_swapped` 警告時提醒使用者。只要擺正、不要齒位就用 `mode: orient`（約 0.5 秒）。
-3. **建 job 做 margin、牙冠**：`POST /v2/jobs`，照確認過的上下顎填 `upper_stl_url`、`lower_stl_url`。沒有 margin 的牙一筆送：`mode: crown`（只要 margin 用 `mode: margin`），`params.fdi` 帶清單，例如 `["25", "26"]`。用你們的 margin 的牙（例如設計師改過的 margin）、PEEK abut、支台齒一顆一筆：`mode: crown`＋`inputs.margin_pts`，或 `mode: stump`。立刻回 202 與 job 狀態，`id` 是 job id。
+3. **建 job 做 margin、牙冠**：`POST /v2/jobs`，照確認過的上下顎填 `upper_stl_url`、`lower_stl_url`。沒有 margin 的牙一筆送：`mode: crown`（只要 margin 用 `mode: margin`），`params.fdi` 帶清單，例如 `["25", "26"]`。用你們的 margin 的牙（例如設計師改過的 margin）、PEEK abut、支台齒一顆一筆：`mode: crown`＋`inputs.margin_pts`，或 `mode: stump`。立刻回 202 與 job 狀態，`id` 是 job id，**請和病例存在一起**（見「保管 `job_id`」）。
 4. **等結果**：`GET /v2/jobs/{id}?wait=20`，狀態有變或 20 秒到了就回；一直重複，直到 `status` 是 `succeeded`、`failed` 或 `cancelled`。進行中是 `queued`（排隊）→ `running`。
 5. **拿結果**：`succeeded` 時下載 `result_url`（結果 zip）。一顆一筆的 zip 見「結果 zip」；多顆的 zip 每顆在 `crowns/<fdi>/`，見「一筆多顆、不給齒位」。網址 1 小時內有效，過期就再 `GET` 一次狀態拿新的。
-6. **刪除**：`DELETE /v2/jobs/{id}`，回 204。口掃是病人資料，用完就刪；沒刪的話，上傳的口掃與結果 24 小時後自動刪除。
+6. **刪除**：`DELETE /v2/jobs/{id}`，回 204，結果就不能再下載。口掃是病人資料，用完就刪；沒刪的話，24 小時後也不能再下載，要留的結果請自己存。
+   - 每筆單的輸入、參數與結果，我們會另存一份在自己的 AWS（東京），刪單以後也還在，只用來查你們回報的問題。回報時要給 `job_id`，所以刪單以後也請留著它（見「保管 `job_id`」）。
 
 第 2 步也可以省掉：第 3 步直接用 `inputs.scans`，由 AI 判上下顎（每筆多約 0.5 秒）。但**帶 margin 的 job 一定要指定上下顎**（`inputs.scans` 不能和 `margin_pts`、`stump_url` 一起送），所以要做 margin 修改的流程，第一筆的答案（`crowns.json` 的 `arch`）請記下來。
 
@@ -87,6 +89,18 @@
 - 同一個病例有好幾顆沒有 margin 的牙，一筆送（`params.fdi` 給清單）；`all_tooth_numbers` 照舊填所有備牙的牙位（幫助 margin 模型分辨），給清單時不會自動帶。帶 margin 的牙一顆一筆，可以同時送。
 - **重送是安全的**：同一個 `job_id`、同樣的內容（簽名網址的簽名不算內容）再送，拿到的是同一筆；內容不同就取消舊的、換成新的。
 - `job_id` 是每把 Service Token 自己的：別人的 job 查不到（404）。測試站各團隊共用一把 token，`job_id` 請加自己的前綴。
+
+## 保管 `job_id`
+
+**請把每筆 job 的 `job_id` 和病例存在一起，建議至少保留半年。** 之後回報問題時，我們靠它找到當時那一筆的口掃、參數和結果，重做一次來查原因。沒有 `job_id`，只能靠時間去猜是哪一筆，常常查不出原因。
+
+- **存哪一個**：建 job 時回應裡的 `id`。你們自己給 `job_id` 時就是同一個，但不能用的字元會換成 `_`、超過 64 字會截掉，所以以回應的 `id` 為準。
+- **每一筆都要存，失敗的也要**：同一個病例通常有好幾筆（例如 `sites`、牙冠、改過 margin 重做的、支台齒），請一起記下是哪一步、哪一顆牙、什麼時候送的。
+- **每一筆新的 job 用新的 `job_id`**：同一個只用在網路斷掉、重送同樣內容的時候。重複使用的話，一個 `job_id` 會對到好幾筆，不知道是哪一筆。
+- `job_id` 請不要含病人姓名。
+- **回報問題時請給**：`job_id`、正式站還是測試站、送出的時間、哪一顆牙、看到什麼問題（有截圖更好）。
+
+為什麼隔很久還查得到：從 2026-12-22 10:52 起，每筆單的輸入、參數與結果，我們會另存一份在自己的 AWS（東京），刪單以後、24 小時以後都還在，只用來查你們回報的問題。那之前的單、直連主機的 job 沒有保存。要刪掉保存的那一份，也請把 `job_id` 告訴我們。
 
 ## 端點一覽
 
@@ -108,7 +122,7 @@
 | `service` | 否 | 舊寫法：`crown`＋`params.mode`。有 `mode` 時不用送；兩個都沒送＝`crown` |
 | `inputs` | 是 | 口掃、margin、支台齒的網址（下表） |
 | `params` | 是 | 參數（下表）；`margin`、`crown`、`stump` 通常要有 `fdi` |
-| `job_id` | 否 | 你們自己的 id（英數、`_`、`.`、`-`，最多 64 字）；不給就由分派器產生 |
+| `job_id` | 否 | 你們自己的 id（英數、`_`、`.`、`-`，最多 64 字）；不給就由分派器產生。請存下來，見「保管 `job_id`」 |
 | `deadline_s` | 否 | 這個 job 最多等幾秒（5–3600，預設 330）；超過就 `failed`（`deadline_exceeded`） |
 | `route` | 否 | 只有測試站：`auto`（預設）、`95`（嘉義）、`101`（台中）、`cloud`。指定的地方現在不能做就馬上回 503 |
 
