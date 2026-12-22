@@ -5,6 +5,7 @@ import CaseScene from '../../utils/function/CaseScene';
 import { contralateralOutcome, CROWN_MODELS, occlusalDetailOutcome } from '../../utils/function/EzaiPipelineApi';
 import { formatTimings } from '../../utils/function/formatTimings';
 import { downloadBlob, useCaseScene } from '../../utils/tool/useStores';
+import HeightTags from './HeightTags';
 
 const JAW_LABEL = { upper: '上顎', lower: '下顎' };
 
@@ -68,13 +69,16 @@ const roundTag = record => {
 
 /** A cutback stump's record (kind 'cutback': the crown built over the library stump, cut back). */
 const cutbackTags = record => <>
-  <Tag color='gold'>
+  {record.final && <Tag color='gold'>
+    Cutback 支台齒（{record.style === 'scaled' ? '等比縮小' : '舊版'}：離牙冠至少 {record.cutback_mm} · 咬合面降 {Number(record.occlusal_mm).toFixed(2)} mm）
+  </Tag>}
+  {!record.final && <Tag color='gold'>
     {record.style === 'scaled'
       ? <>Cutback 支台齒 {Number(record.height_mm).toFixed(1)} mm（等比縮小：牆 {record.cutback_mm} · 咬合面 {record.occlusal_mm} mm · 縮放 {Number(record.occlusal_scale?.[1] ?? 1).toFixed(2)} 倍{record.occlusal_scale_md === false ? '，只縮唇舌' : ''}）</>
       : record.style === 'ring'
         ? <>Cutback 支台齒 {Number(record.height_mm).toFixed(1)} mm（舊版：牆 {record.cutback_mm} · 咬合面 {record.occlusal_mm} mm）</>
         : <>Cutback 支台齒 {Number(record.height_mm).toFixed(1)} mm（{record.style}：內縮 {record.cutback_mm} mm）</>}
-  </Tag>
+  </Tag>}
   {roundTag(record)}
   {record.antagonist_gap_mm != null && <Tag>離對咬 {Number(record.antagonist_gap_mm).toFixed(2)} mm</Tag>}
   <Tag color={record.axis_source === 'occlusal' ? 'orange' : 'default'}>
@@ -251,6 +255,7 @@ const ResultView = ({ running, progress, error, result, onEditRing }) => {
             {result.crownParams?.occlusal_clearance != null && <Tag>咬合間隙 {result.crownParams.occlusal_clearance} mm</Tag>}
             {library && libraryStumpTags(library)}
             {cutback && cutbackTags(cutback)}
+            <HeightTags record={result.stump ?? stump} />
             {result.stumpCrown && thicknessTag(result.stump?.fit)}
             {finishTags(result.stump?.finish)}
             {depthTag(result.stump ?? stump)}

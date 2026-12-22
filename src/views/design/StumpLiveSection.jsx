@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Checkbox, Radio, Segmented, Slider, Spin, Tag, Tooltip } from 'antd';
 
 import { downloadBlob } from '../../utils/tool/useStores';
+import HeightTags from './HeightTags';
 import {
   CROWN_TOP_RANGE, CROWN_WALL_RANGE, CUTBACK_RANGE, DEFAULT_CROWN_TOP, DEFAULT_CROWN_WALL, DEFAULT_CUTBACK,
   DEFAULT_LINGUAL_MIN, DEFAULT_OCCLUSAL, DEFAULT_SHOULDER, DEFAULT_TIP_RADIUS, DEFAULT_TIP_RADIUS_ANTERIOR_CUTBACK,
@@ -83,14 +84,18 @@ const AUTO_MODES = [
 ];
 const boolMode = value => (value === true ? 'on' : value === false ? 'off' : 'auto');
 
-/** What the build says about the stump, as tags; `before` is the job's own record. */
-const buildTags = (build, before) => {
+/**
+ * What the build says about the stump, as tags; `before` is the job's own record, `server`: its box
+ * built it.
+ */
+const buildTags = (build, before, server) => {
   const stump = build.record?.stump ?? {};
   const tips = build.record?.finish?.tips;
   const inCrown = stump.in_crown;
   return <>
-    <Tag color='blue'>重算 {Math.round(build.ms)} ms</Tag>
-    {stump.height_mm != null && <Tooltip title={`AI 結果：${fmt(before?.height_mm, 1)} mm`}>
+    <Tag color='blue'>{server ? `重建 ${(build.ms / 1000).toFixed(1)} 秒${build.hostMs != null ? `（主機算 ${(build.hostMs / 1000).toFixed(1)}，其他是傳檔）` : ''}` : `重算 ${Math.round(build.ms)} ms`}</Tag>
+    <HeightTags record={stump} before={before} />
+    {stump.height_mm != null && !stump.final && <Tooltip title={`AI 結果：${fmt(before?.height_mm, 1)} mm`}>
       <Tag color='gold'>支台齒高 {fmt(stump.height_mm, 1)} mm</Tag>
     </Tooltip>}
     {inCrown && <Tag color={inCrown.result === 'grown' ? 'default' : 'orange'}>
@@ -109,7 +114,10 @@ const buildTags = (build, before) => {
 
 /**
  * 即時調整: the job's stump built again in this browser when its options change (useStumpLive), the
- * same as the service would for those options; the crown does not change. Each build goes on screen
+ * same as the service would for those options; the crown does not change. A job from a target flagged
+ * `stumpHeight` is built again on its box instead (rebuild_from, on release), and there a
+ * posterior's cutback has a height slider: the height and the occlusal reduction are one choice, so
+ * moving either lets go of the other, which then shows what the build found. Each build goes on screen
  * (onBuilt) in place of the job's stump, and step 6 follows it; 「回到 AI 的結果」 puts the job's back
  * (onRestore).
  *
@@ -134,6 +142,8 @@ const StumpLiveSection = ({ result, live, anterior, onBuilt, onRestore }) => {
   if (!session || result?.mode !== 'stump') return null;
   const ready = session.status === 'ready';
   const kind = session.kind;
+  const server = Boolean(session.server);
+  const byHeight = server && kind === 'cutback' && !anterior;
 
   const send = next => {
     const sent = clean(next);
@@ -156,17 +166,18 @@ const StumpLiveSection = ({ result, live, anterior, onBuilt, onRestore }) => {
   };
 
   const value = field => options[field] ?? shownDefault(field, record, anterior);
-  const slider = (field, label, range, step = 0.05, digits = 2) => <div key={field} className='peek-slider'>
+  // `found`: what to show where the option is not set, and what to say of it (byHeight's pair).
+  const slider = (field, label, range, step = 0.05, digits = 2, found = null) => <div key={field} className='peek-slider'>
     <div className='peek-slider-label'>
-      {label}：{fmt(value(field), digits)} mm{options[field] == null ? '（AI 用的）' : ''}
+      {label}：{fmt(options[field] ?? found?.value ?? value(field), digits)} mm{options[field] == null ? `（${found?.note ?? 'AI 用的'}）` : ''}
     </div>
     <Slider
       min={range[0]}
       max={range[1]}
       step={step}
-      value={clamp(value(field), range)}
-      onChange={v => change({ [field]: v }, mode === 'drag')}
-      onChangeComplete={v => change({ [field]: v })}
+      value={clamp(options[field] ?? found?.value ?? value(field), range)}
+      onChange={v => change({ ...found?.drops, [field]: v }, mode === 'drag' && !server)}
+      onChangeComplete={v => change({ ...found?.drops, [field]: v })}
       disabled={!ready}
       tooltip={{ formatter: v => `${v} mm` }}
     />
@@ -191,35 +202,67 @@ const StumpLiveSection = ({ result, live, anterior, onBuilt, onRestore }) => {
   const heightManual = options.stump_height_mm != null;
   const band = value('stump_shoulder') === 'band';
   const build = live.last;
+  // What the stump on screen was built with: the last build's record, or the job's.
+  const shown = build?.record?.stump ?? record;
+
+  // How the last build went: under the height where there is one, else after the options.
+  const status = <>
+    {live.error && <Alert
+      className='section-alert'
+      type='warning'
+      showIcon
+      message='這組數值做不出支台齒，畫面保留上一個'
+      description={live.error}
+    />}
+    {build && <div className='button-row'>{buildTags(build, record, server)}{live.busy && <Spin size='small' />}</div>}
+    {!build && live.busy && <div className='panel-note'><Spin size='small' /> {server ? '主機重建中…' : '重算中…'}</div>}
+    {build?.warnings?.length > 0 && <ul className='warning-list'>
+      {build.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
+    </ul>}
+  </>;
 
   return <div className='stump-live'>
-    <div className='sub-title'>即時調整支台齒（瀏覽器重算，測試版）</div>
+    <div className='sub-title'>{server ? '調整支台齒（主機重建，測試版）' : '即時調整支台齒（瀏覽器重算，測試版）'}</div>
     {session.status === 'none' && <p className='panel-note'>這個結果不能即時調整：{session.why}。</p>}
     {session.status === 'failed' && <Alert type='error' showIcon message='重算模組載入失敗' description={session.why} />}
     {session.status === 'opening' && <div className='panel-note'><Spin size='small' /> 載入中…</div>}
 
     {ready && <>
-      <p className='panel-note'>
+      {server && <p className='panel-note'>
+        放開拉桿後，主機用同一顆牙冠重建支台齒（主機算約 1 秒，加上傳檔約 2–6 秒），不重跑 AI、牙冠不變。第 6 步的客製化支台齒跟著重建。
+        {byHeight ? '高度和咬合面內縮是同一件事的兩種說法：動一個，另一個改成服務算出來的值。' : ''}
+        插入方向、離對咬、齦下深度會改到牙冠，要回第 4 步重送。
+      </p>}
+      {!server && <p className='panel-note'>
         在這個瀏覽器裡用 WASM 重算（和給 airdental 前端的 dist/ 同一份），不送工單、牙冠不變；同一組數值的結果和服務算的相同
         {kind === 'cutback' ? '（cutback 局部可能差到約 0.003 mm：瀏覽器拿到的牙冠是 float32）' : ''}。
         第 6 步的客製化支台齒跟著重建。插入方向、離對咬、高度依據、齦下深度會改到牙冠，要回第 4 步重送。
         {' '}已載入：{kind === 'cutback' ? 'cutback' : '資料庫支台齒（在牙冠裡長）'}
         {session.simd ? ' · SIMD' : ' · 無 SIMD'} · 開啟 {Math.round(session.ms)} ms。
-      </p>
-      <div className='button-row'>
+      </p>}
+      {!server && <div className='button-row'>
         <Segmented
           size='small'
           value={mode}
           onChange={setMode}
           options={[{ value: 'drag', label: '拖曳時重算' }, { value: 'release', label: '放開才重算' }]}
         />
-      </div>
+      </div>}
 
+      {byHeight && <>
+        {slider('stump_height_mm', '支台齒高度', HEIGHT.library.range, 0.1, 2, {
+          value: shown?.final?.height_mm, note: live.busy ? '計算中' : '照咬合面內縮算出來的', drops: { cutback_occlusal_mm: null },
+        })}
+        {slider('cutback_occlusal_mm', '咬合面內縮', OCCLUSAL_RANGE, 0.05, 2, {
+          value: shown?.occlusal_mm, note: live.busy ? '計算中' : options.stump_height_mm != null ? '照高度算出來的' : 'AI 用的', drops: { stump_height_mm: null },
+        })}
+        {status}
+      </>}
       {slider('stump_shoulder_mm', '肩台寬', SHOULDER_RANGE)}
       {kind === 'cutback' && <>
         {radios('cutback_style', '樣式', [['scaled', '等比縮小'], ['ring', '舊版']])}
-        {slider('cutback_mm', '軸面內縮', CUTBACK_RANGE)}
-        {slider('cutback_occlusal_mm', '咬合面內縮', OCCLUSAL_RANGE)}
+        {!byHeight && slider('cutback_mm', '軸面內縮', CUTBACK_RANGE)}
+        {!byHeight && slider('cutback_occlusal_mm', '咬合面內縮', OCCLUSAL_RANGE)}
         {slider('cutback_round_mm', '軸面圓潤 σ', ROUND_RANGE)}
       </>}
       {kind === 'library' && <>
@@ -250,18 +293,7 @@ const StumpLiveSection = ({ result, live, anterior, onBuilt, onRestore }) => {
         disabled={!ready}
       >最後整顆修平順（預設）</Checkbox>
 
-      {live.error && <Alert
-        className='section-alert'
-        type='warning'
-        showIcon
-        message='這組數值做不出支台齒，畫面保留上一個'
-        description={live.error}
-      />}
-      {build && <div className='button-row'>{buildTags(build, record)}{live.busy && <Spin size='small' />}</div>}
-      {!build && live.busy && <div className='panel-note'><Spin size='small' /> 重算中…</div>}
-      {build?.warnings?.length > 0 && <ul className='warning-list'>
-        {build.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
-      </ul>}
+      {!byHeight && status}
       <div className='button-row'>
         <Button size='small' onClick={restore} disabled={!build}>回到 AI 的結果</Button>
         <Button size='small' onClick={() => downloadBlob(build.blob, `stump_live_FDI${result.manifest?.fdi ?? ''}_${result.jobId}.ply`)} disabled={!build}>

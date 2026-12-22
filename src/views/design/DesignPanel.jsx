@@ -234,6 +234,8 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
   const finish = Boolean(site.abutmentFinish);
   // ... and since 2026-12-03 (ezai-pipeline 25e8e30) the cutback's rounding, cutback_round_mm.
   const round = Boolean(site.cutbackRound);
+  // ... and since 2026-12-22 (feature/stump-height) a posterior's cutback by its height.
+  const byHeight = Boolean(site.stumpHeight);
   // A crown or a PEEK abut takes the AI margin or a custom one; a site with no abutment has no
   // finish line for the margin model to find.
   const marginMode = product === 'crown' ? marginSource : 'custom';
@@ -619,8 +621,8 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
         mode,
         marginPts: ring ? formatMarginPts(ring, fdi) : null,
         singleArch,
-        noAbutment: forProduct === 'peek' ? noAbutmentOption(peekSpec, { finish, anterior, round }) : null,
-        stump: forProduct === 'stump' ? stumpOption(stumpSpec, { finish, anterior, round }) : null,
+        noAbutment: forProduct === 'peek' ? noAbutmentOption(peekSpec, { finish, anterior, round, byHeight }) : null,
+        stump: forProduct === 'stump' ? stumpOption(stumpSpec, { finish, anterior, round, byHeight }) : null,
         contralateral: useContralateral,
         // A margin prediction builds no crown, so none of these is sent with it.
         crownModel: !predicting && model ? crownModel : null,
@@ -754,6 +756,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
     finish={finish}
     anterior={anterior}
     round={round}
+    byHeight={byHeight}
   />;
 
   const stumpKind = product === 'stump'
@@ -761,6 +764,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
       ? `Cutback（${STYLE_NAME[cutbackStyleFor(stumpSpec, anterior)]}）：資料庫支台齒 → 牙冠 → 往內縮`
         + (!round ? '' : (stumpSpec.roundMode ?? 'new') === 'old' ? ' · 軸面不圓潤（改之前）'
           : ` · 軸面圓潤 σ ${stumpSpec.roundMm ?? defaultRound(anterior)}`)
+        + (byHeight && !anterior && stumpSpec.heightMode === 'manual' ? ` · 高度 ${stumpSpec.height} mm` : '')
       : 'EZCAD 支台齒資料庫')
     : null;
 

@@ -71,6 +71,14 @@ const finishLines = record => {
   ];
 };
 
+/** feature/stump-height (2026-12-22): how tall the stump came out, and the height asked. */
+const finalLine = record => {
+  if (!record.final) return '';
+  const a = record.height_asked;
+  return `修整後高度 ${record.final.height_mm} mm（margin 平均起）· ${record.final.height_above_margin_top_mm} mm（margin 最高點起）`
+    + (a ? ` · 要求 ${a.asked_mm} mm，差 ${a.off_mm} mm（切 ${a.cuts} 次、修整 ${a.finished_times} 次）` : '');
+};
+
 /**
  * A mode=stump job's own record (manifest `stump`), line by line: what the service chose and
  * measured -- the library group and cap, heights, the axis, the stitching into the scan, and for a
@@ -88,7 +96,8 @@ const StumpRecord = ({ record }) => {
         : `Cutback（${record.style}）：內縮 ${record.cutback_mm} mm · 肩台 ${record.shoulder_mm ?? '—'} mm（體素 ${record.voxel_mm} mm）`,
     record.style === 'scaled' ? `咬合面縮放：${formatScale(record.occlusal_scale)}${record.occlusal_scale_md === false ? '（前牙：只縮唇舌、近遠心不縮，切端兩角跟著牙冠）' : '（牙冠外形對肩台內緣，只縮平面、不縮高度）'}` : '',
     roundLine(record),
-    `高度 ${record.height_mm} mm · 離對咬 ${record.antagonist_gap_mm ?? '—'} mm · 沒縫合的邊 ${record.open_margin_edges}`,
+    `${record.final ? '修整前高度' : '高度'} ${record.height_mm} mm · 離對咬 ${record.antagonist_gap_mm ?? '—'} mm · 沒縫合的邊 ${record.open_margin_edges}`,
+    finalLine(record),
     `插入方向 ${record.axis_source === 'occlusal' ? '咬合方向（沿原本的方向切不出來）' : record.base?.axis_source === 'caller' ? '指定' : '自然傾斜'}，離咬合方向 ${record.axis_from_occlusal_deg}° · 原座標 [${formatAxis(record.insertion_axis_original ?? [])}]`,
     record.base ? `牙冠先長在資料庫支台齒上：${record.base.group} · ${record.base.cap} · ${record.base.height_mm} mm` : '',
     ...finishLines(record),
@@ -98,6 +107,7 @@ const StumpRecord = ({ record }) => {
       + `${record.height_policy === 'antagonist' ? ` · 長到對咬：鄰牙限制 ${record.neighbour_limit_above_ring_mm ?? '—'} mm · 上限 ${record.height_cap_mm ?? '—'} mm` : ''}`
       + `）· 肩台 ${record.shoulder_mm} mm · 離對咬 ${record.antagonist_gap_mm ?? '—'} mm`
       + `${record.in_crown?.result === 'grown' ? '（在牙冠裡長之後）' : `（要求 ${record.clearance_mm}）`}`,
+    finalLine(record),
     inCrownLine(record),
     mesialLine(record),
     `插入方向 ${record.axis_source === 'caller' ? '指定' : record.axis_source === 'crown' ? '往牙冠傾斜' : '自然傾斜'}，離咬合方向 ${record.axis_from_occlusal_deg}° · 原座標 [${formatAxis(record.insertion_axis_original ?? [])}]`,

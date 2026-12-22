@@ -2,22 +2,27 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { createStumpEditor } from '../../utils/function/stump-wasm/stump-editor.mjs';
 import { readMeshArrays, writeBinaryPly } from '../../utils/loader/meshConvert';
+import createStumpServer from './stumpServer';
 
 /**
  * The stump of a mode=stump job built again in this browser for other options (the 即時調整 block):
  * the front end's WASM core, the same dist/ airdental gets (src/utils/function/stump-wasm/,
  * README.md there), on its own Worker. A job can be adjusted when its archive has
  * stump_rebuild.json (an ezai-pipeline with feature/stump-rebuild, 2026-12-09) and crown.ply.
+ * A job that carries `rebuildStump` (a target flagged `stumpHeight`, 2026-12-22) is built again on its
+ * box instead: this WASM is older than that pipeline's cutback and would not give the same stump.
  *
  * Returns { session, last, busy, error, open(job), build(options), forget(), close() }:
  * - session: null (no job), { status: 'none', why } (this job cannot be adjusted),
- *   { status: 'opening' }, { status: 'ready', kind, simd, ms } or { status: 'failed', why }
+ *   { status: 'opening' }, { status: 'ready', kind, simd, ms } (server: true instead of simd and ms
+ *   when its box builds it) or { status: 'failed', why }
  * - last: the last build that finished ({positions, index, record, warnings, axis, md, bl, ms,
- *   options, blob}: blob is the stump as a PLY), or null
+ *   options, blob}: blob is the stump as a PLY; no positions, index, md, bl from the box), or null
  * - build(options) resolves to that build, or null when a newer one took its place
  */
 const useStumpLive = () => {
   const editor = useRef(null);
+  const server = useRef(null); // the open job's, when its box builds it
   const opened = useRef(0);   // which open() the session belongs to
   const gen = useRef(0);      // builds older than this are not wanted any more (forget)
   const pending = useRef(0);  // builds sent and not answered
@@ -39,6 +44,7 @@ const useStumpLive = () => {
 
   const close = useCallback(() => {
     opened.current += 1;
+    server.current = null;
     setSession(null);
     reset();
     editor.current?.close().catch(() => {});
@@ -46,6 +52,7 @@ const useStumpLive = () => {
 
   const open = useCallback(async job => {
     const mine = ++opened.current;
+    server.current = null;
     reset();
     if (!job?.stumpRebuild || !job.stumpCrown) {
       const skipped = job?.stump?.rebuild?.skipped;
@@ -55,6 +62,11 @@ const useStumpLive = () => {
           : !job?.stumpCrown ? '結果沒有牙冠外壁（只有支台齒），沒有東西可以依據'
             : '這台主機的 pipeline 不附重算資料（stump_rebuild.json）：目前只有「5090 · 支台齒 QC 測試」有',
       });
+      return;
+    }
+    if (job.rebuildStump) {
+      server.current = createStumpServer(job.rebuildStump);
+      setSession({ status: 'ready', kind: job.stumpRebuild.kind, server: true });
       return;
     }
     setSession({ status: 'opening' });
@@ -73,14 +85,23 @@ const useStumpLive = () => {
   }, []);
 
   const build = useCallback(async options => {
-    if (!editor.current) return null;
+    if (!editor.current && !server.current) return null;
     const mine = gen.current;
     pending.current += 1;
     setBusy(true);
     try {
-      const out = await editor.current.build(options);
+      const out = await (server.current ?? editor.current).build(options);
       if (mine !== gen.current) return null;
-      const result = {
+      const result = out.stump ? {
+        options,
+        blob: out.blob,
+        record: { stump: out.stump, finish: out.stump.finish },
+        warnings: out.warnings,
+        axis: out.stump.insertion_axis_original,
+        finished: Boolean(out.stump.finish),
+        ms: out.ms,
+        hostMs: out.hostMs,
+      } : {
         ...out,
         options,
         blob: new Blob([writeBinaryPly(out.positions, out.index)], { type: 'model/ply' }),

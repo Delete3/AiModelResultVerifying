@@ -191,19 +191,23 @@ const specBlockers = spec => {
 
 // With the cutback, height and clearance belong to the library stump the crown is built over --
 // the cut-back stump's own height follows from the crown -- so they are not sent. `round`: the
-// target is flagged `cutbackRound` (cutback_round_mm).
-const libraryFields = (spec, anterior, round = false) => {
+// target is flagged `cutbackRound` (cutback_round_mm). `byHeight`: the target is flagged
+// `stumpHeight` (2026-12-22), where a posterior's cut-back stump takes a height -- its own, finished --
+// in place of the occlusal reduction, and cutback_mm does nothing: not sent.
+const libraryFields = (spec, anterior, round = false, byHeight = false) => {
   const cutback = spec.shape === 'cutback';
   const style = cutbackStyleFor(spec, anterior);
+  const takesHeight = !cutback || (byHeight && !anterior);
+  const heightSent = takesHeight && spec.heightMode === 'manual';
   return {
-    height: spec.heightMode === 'manual' && !cutback ? spec.height : null,
+    height: heightSent ? spec.height : null,
     shoulder: spec.shoulder !== DEFAULT_SHOULDER.library ? spec.shoulder : null,
     clearance: spec.clearance != null && !cutback ? spec.clearance : null,
     axis: sentAxis(spec),
     cutback: cutback ? {
       cutbackStyle: style,
-      cutbackMm: spec.cutbackMm !== DEFAULT_CUTBACK[style] ? spec.cutbackMm : null,
-      cutbackOcclusalMm: spec.occlusalMm !== DEFAULT_OCCLUSAL ? spec.occlusalMm : null,
+      cutbackMm: !takesHeight && spec.cutbackMm !== DEFAULT_CUTBACK[style] ? spec.cutbackMm : null,
+      cutbackOcclusalMm: !heightSent && spec.occlusalMm !== DEFAULT_OCCLUSAL ? spec.occlusalMm : null,
       cutbackRoundMm: round ? sentRound(spec, anterior) : null,
     } : null,
   };
@@ -234,10 +238,10 @@ const inCrownFields = spec => {
 /**
  * runPipelineJob's `stump` (mode=stump). `finish`: the target is flagged `abutmentFinish`;
  * `anterior`: FDI x1-x3 (the cutback style, the tips' radius and the rounding follow it);
- * `round`: the target is flagged `cutbackRound`.
+ * `round`: the target is flagged `cutbackRound`; `byHeight`: `stumpHeight`.
  */
-const stumpOption = (spec, { finish = false, anterior = false, round = false } = {}) => {
-  const f = libraryFields(spec, anterior, round);
+const stumpOption = (spec, { finish = false, anterior = false, round = false, byHeight = false } = {}) => {
+  const f = libraryFields(spec, anterior, round, byHeight);
   return {
     heightMm: f.height,
     shoulderMm: f.shoulder,
@@ -255,8 +259,8 @@ const stumpOption = (spec, { finish = false, anterior = false, round = false } =
   };
 };
 
-/** runPipelineJob's `noAbutment` (PEEK abut). `finish`, `anterior`, `round`: as stumpOption's. */
-const noAbutmentOption = (spec, { finish = false, anterior = false, round = false } = {}) => {
+/** runPipelineJob's `noAbutment` (PEEK abut). `finish`, `anterior`, `round`, `byHeight`: as stumpOption's. */
+const noAbutmentOption = (spec, { finish = false, anterior = false, round = false, byHeight = false } = {}) => {
   const gingivalDepth = finish ? sentDepth(spec) : null;
   if (!isLibrary(spec)) {
     return {
@@ -265,7 +269,7 @@ const noAbutmentOption = (spec, { finish = false, anterior = false, round = fals
       gingivalDepth,
     };
   }
-  const f = libraryFields(spec, anterior, round);
+  const f = libraryFields(spec, anterior, round, byHeight);
   return {
     stumpShape: spec.shape,
     stumpHeightMm: f.height,

@@ -228,6 +228,32 @@ const PIPELINE_TARGETS = {
     abutmentFinish: true,
     cutbackRound: true,
   },
+  // TEMPORARY (2026-12-22): a posterior's cut-back stump by its height, ezai-pipeline main 9a2c13d +
+  // feature/stump-height on the Chiayi box (ezai2 /pipeline/stump-height/; the same proxy and the
+  // same `configuredAs` as the one above). `stumpHeight: true` marks it: stump_height_mm with
+  // stump_shape=cutback is the finished stump's height (the service finds the occlusal reduction;
+  // the two together are a 422), and on a posterior cutback_mm does nothing (the crown is kept 0.5 mm
+  // everywhere). An anterior is as before and refuses a height. A job from it is built again there
+  // (rebuild_from), not by the browser's WASM, whose cutback is the older one. The rest is main's.
+  // Remove it when the endpoint comes down.
+  rtx5090_stumph: {
+    base: '/api/pipeline-rtx5090/stump-height',
+    label: '5090 · 支台齒高度測試',
+    hint: '嘉義 · 測試版：後牙 cutback 支台齒直接指定高度',
+    remote: true,
+    configuredAs: 'rtx5090',
+    singleArch: true,
+    formats: TRI_FORMATS,
+    noAbutment: true,
+    contralateral: true,
+    crownModels: ['v4', 'v3'],
+    crownDefault: 'v4',
+    occlusalDetail: true,
+    libraryStump: true,
+    abutmentFinish: true,
+    cutbackRound: true,
+    stumpHeight: true,
+  },
 };
 
 /** FDI x1-x3: the teeth the contralateral option is for. */
@@ -463,6 +489,44 @@ const singleArchTargets = () => Object.values(PIPELINE_TARGETS)
   .filter(site => site.singleArch && !site.panel).map(site => `「${site.label}」`).join(' 或 ');
 
 /**
+ * A mode=stump job's stump built again on its box with other stump options (rebuild_from: the job's
+ * own archive; its crown is kept and no AI runs, 0.3-1.5 s there): the stump as a PLY, its record
+ * (manifest.stump) and the warnings. `options` by the service's field names, over the job's own.
+ */
+const rebuildStump = async ({ site, archive, fdi, options, timeoutMs = 90000 }) => {
+  const startedAt = performance.now();
+  const form = new FormData();
+  form.append('fdi', String(fdi));
+  form.append('mode', PIPELINE_MODES.stump);
+  // The crown is the job's own, already here: only the stump comes back.
+  form.append('outputs', 'stump');
+  for (const [name, value] of Object.entries(options)) form.append(name, String(value));
+  form.append('rebuild_from', archive, 'job.zip');
+  try {
+    let job = (await axios.post(`${site.base}/v1/jobs`, form, { timeout: timeoutMs })).data;
+    while (job.status === 'queued' || job.status === 'running') {
+      if (performance.now() - startedAt > timeoutMs) throw new Error(`重建超過 ${timeoutMs / 1000} 秒未完成`);
+      await new Promise(resolve => setTimeout(resolve, 200));
+      job = (await axios.get(`${site.base}/v1/jobs/${job.job_id}`, { timeout: 30000 })).data;
+    }
+    if (job.status !== 'succeeded') throw new Error(describeError(job));
+    const zip = (await axios.get(`${site.base}/v1/jobs/${job.job_id}/result`, { responseType: 'arraybuffer', timeout: timeoutMs })).data;
+    const manifest = JSON.parse(new TextDecoder().decode(await extractFromZip(zip, 'manifest.json')));
+    return {
+      blob: new Blob([await extractFromZip(zip, 'stump.ply')], { type: 'model/ply' }),
+      stump: manifest.stump,
+      // The scan is not in the archive, so the stitched scan never comes back: nothing to act on.
+      warnings: (manifest.warnings ?? []).filter(warning => !warning.startsWith('rebuild: scan_with_stump')),
+      ms: performance.now() - startedAt,
+      hostMs: manifest.timings_ms?.total_ms ?? null, // the rest is the archive going up and the stump coming back
+    };
+  } catch (error) {
+    if (error.response) error.message = describeHttpError(error);
+    throw error;
+  }
+};
+
+/**
  * The result the panels read, from a finished job's zip and, when the job went to ezai-pipeline
  * itself, its job document (`job`); through the dispatcher there is only the dispatcher's view of
  * the job (`dispatched`), and the manifest in the zip says the rest.
@@ -525,6 +589,10 @@ const readJobArchive = async (archiveData, {
     stumpCrown: stumpCrown ? new Blob([stumpCrown], { type: 'model/ply' }) : null,
     stumpCrownName: `crown_over_stump_FDI${fdi}.ply`,
     stumpRebuild,
+    // On a target flagged `stumpHeight` only: the stump built again there for other options. Carried
+    // by the job, so that no page needs an export an older copy of this file has not got.
+    rebuildStump: site.stumpHeight && stumpRebuild
+      ? options => rebuildStump({ site, archive: new Blob([archiveData], { type: 'application/zip' }), fdi, options }) : null,
     stump: manifest.stump ?? null,
     rotation: alignment?.rotation_matrix ?? null,
     jobId,
@@ -714,6 +782,11 @@ const appendGingivalDepth = (form, depth) => {
  * `stump.cutbackRoundMm` / `noAbutment.cutbackRoundMm` (0-0.8, the sigma in mm of the blur that
  * rounds the stump's axial line angles; 0 = the stump as before), null for the service's own (0.3
  * on an anterior, 0 elsewhere).
+ *
+ * A target flagged `stumpHeight` (ezai-pipeline feature/stump-height, 2026-12-22) also takes, with a
+ * cutback on a posterior, `stump.heightMm` / `noAbutment.stumpHeightMm`: the finished stump's height,
+ * the margin's mean height to its top along the insertion axis. The record says how it came out
+ * (`final`) and how near the height asked (`height_asked`).
  */
 const runPipelineJob = async ({
   upperStl,
@@ -776,6 +849,10 @@ const runPipelineJob = async ({
   if (finishAsked && !site.abutmentFinish) throw new Error(`${site.label} 還沒有齦下深度與支台齒修整`);
   if ((stump?.cutbackRoundMm != null || noAbutment?.cutbackRoundMm != null) && !site.cutbackRound) {
     throw new Error(`${site.label} 還沒有 cutback 軸面圓潤`);
+  }
+  if (((stump?.shape === 'cutback' && stump.heightMm != null)
+    || (noAbutment?.stumpShape === 'cutback' && noAbutment.stumpHeightMm != null)) && !site.stumpHeight) {
+    throw new Error(`${site.label} 的 cutback 支台齒還不能指定高度`);
   }
   // Each scan goes out under its REAL extension, because that is all the service reads the
   // format from: until 2026-09-18 this sent everything as <jaw>.stl, so a PLY uploaded here
