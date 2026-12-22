@@ -228,18 +228,19 @@ const PIPELINE_TARGETS = {
     abutmentFinish: true,
     cutbackRound: true,
   },
-  // TEMPORARY (2026-12-22): a posterior's cut-back stump by its height, ezai-pipeline main 9a2c13d +
+  // TEMPORARY (2026-12-22): a cut-back stump by its height, ezai-pipeline main 9a2c13d +
   // feature/stump-height on the Chiayi box (ezai2 /pipeline/stump-height/; the same proxy and the
   // same `configuredAs` as the one above). `stumpHeight: true` marks it: stump_height_mm with
   // stump_shape=cutback is the finished stump's height (the service finds the occlusal reduction;
   // the two together are a 422), and on a posterior cutback_mm does nothing (the crown is kept 0.5 mm
-  // everywhere). An anterior is as before and refuses a height. A job from it is built again there
+  // everywhere). An anterior's crown is kept 1.0 mm, less only where a height asks for more, down to
+  // 0.5, unless cutback_mm is sent with the height. A job from it is built again there
   // (rebuild_from), not by the browser's WASM, whose cutback is the older one. The rest is main's.
   // Remove it when the endpoint comes down.
   rtx5090_stumph: {
     base: '/api/pipeline-rtx5090/stump-height',
     label: '5090 · 支台齒高度測試',
-    hint: '嘉義 · 測試版：後牙 cutback 支台齒直接指定高度',
+    hint: '嘉義 · 測試版：cutback 支台齒直接指定高度',
     remote: true,
     configuredAs: 'rtx5090',
     singleArch: true,
@@ -784,7 +785,7 @@ const appendGingivalDepth = (form, depth) => {
  * on an anterior, 0 elsewhere).
  *
  * A target flagged `stumpHeight` (ezai-pipeline feature/stump-height, 2026-12-22) also takes, with a
- * cutback on a posterior, `stump.heightMm` / `noAbutment.stumpHeightMm`: the finished stump's height,
+ * cutback, `stump.heightMm` / `noAbutment.stumpHeightMm`: the finished stump's height,
  * the margin's mean height to its top along the insertion axis. The record says how it came out
  * (`final`) and how near the height asked (`height_asked`).
  */

@@ -28,6 +28,9 @@ const HEIGHT = {
   virtual: { range: [1.0, 6.0], initial: 3.0 },
   library: { range: [1.5, 8.0], initial: 4.0 },
 };
+// A cut-back stump's own height, on a target flagged `stumpHeight` (ezai-pipeline
+// cutback_stump.height_range): an anterior's (FDI x1-x3) stands taller.
+const cutbackHeight = anterior => (anterior ? { range: [1.5, 12.0], initial: 6.0 } : HEIGHT.library);
 const SHOULDER_RANGE = [0.3, 1.5];
 const DEFAULT_SHOULDER = { virtual: 0.8, library: 0.6 };
 const CLEARANCE_RANGE = [0.5, 3.0];
@@ -192,13 +195,14 @@ const specBlockers = spec => {
 // With the cutback, height and clearance belong to the library stump the crown is built over --
 // the cut-back stump's own height follows from the crown -- so they are not sent. `round`: the
 // target is flagged `cutbackRound` (cutback_round_mm). `byHeight`: the target is flagged
-// `stumpHeight` (2026-12-22), where a posterior's cut-back stump takes a height -- its own, finished --
-// in place of the occlusal reduction, and cutback_mm does nothing: not sent.
+// `stumpHeight` (2026-12-22), where a cut-back stump takes a height -- its own, finished -- in place
+// of the occlusal reduction. cutback_mm does nothing there on a posterior, and on an anterior sent a
+// height it would hold the stump lower than it could be: not sent.
 const libraryFields = (spec, anterior, round = false, byHeight = false) => {
   const cutback = spec.shape === 'cutback';
   const style = cutbackStyleFor(spec, anterior);
-  const takesHeight = !cutback || (byHeight && !anterior);
-  const heightSent = takesHeight && spec.heightMode === 'manual';
+  const heightSent = (!cutback || byHeight) && spec.heightMode === 'manual';
+  const wallSent = !byHeight || (anterior && !heightSent);
   return {
     height: heightSent ? spec.height : null,
     shoulder: spec.shoulder !== DEFAULT_SHOULDER.library ? spec.shoulder : null,
@@ -206,7 +210,7 @@ const libraryFields = (spec, anterior, round = false, byHeight = false) => {
     axis: sentAxis(spec),
     cutback: cutback ? {
       cutbackStyle: style,
-      cutbackMm: !takesHeight && spec.cutbackMm !== DEFAULT_CUTBACK[style] ? spec.cutbackMm : null,
+      cutbackMm: wallSent && spec.cutbackMm !== DEFAULT_CUTBACK[style] ? spec.cutbackMm : null,
       cutbackOcclusalMm: !heightSent && spec.occlusalMm !== DEFAULT_OCCLUSAL ? spec.occlusalMm : null,
       cutbackRoundMm: round ? sentRound(spec, anterior) : null,
     } : null,
@@ -286,7 +290,7 @@ export {
   MESIAL_MODES, OUTPUT_MODES, TWIST_MODES, isAlone,
   AXIS_SOURCE, CLEARANCE_RANGE, CUTBACK_RANGE, CUTBACK_STYLES, DEFAULT_CLEARANCE, DEFAULT_CUTBACK, DEFAULT_LINGUAL_MIN,
   DEFAULT_OCCLUSAL, DEFAULT_SHOULDER, DEFAULT_TIP_RADIUS, DEFAULT_TIP_RADIUS_ANTERIOR_CUTBACK, DEPTH_RANGE, GINGIVAL_SIDES,
-  GROW_CLEARANCE, HEIGHT,
+  GROW_CLEARANCE, HEIGHT, cutbackHeight,
   LINGUAL_MIN_RANGE, LINGUAL_STYLES, NO_DEPTH, OCCLUSAL_RANGE, SHAPE_LABEL, SHOULDER_RANGE, STYLE_NAME, TIP_RADIUS_RANGE,
   DEFAULT_ROUND_ANTERIOR, ROUND_MODES, ROUND_RANGE, defaultRound, sentRound,
   cutbackStyleFor, defaultClearance, defaultTipRadius, depthLabel, family, initialSpec, isLibrary, noAbutmentOption, sentAxis, sentDepth, specBlockers,

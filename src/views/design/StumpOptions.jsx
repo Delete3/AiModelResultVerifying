@@ -5,7 +5,7 @@ import {
   CROWN_TOP_RANGE, CROWN_WALL_RANGE, DEFAULT_CROWN_TOP, DEFAULT_CROWN_WALL, HEIGHT_REFS, LEAN_MODES,
   MESIAL_MODES, OUTPUT_MODES, TWIST_MODES, isAlone,
   CLEARANCE_RANGE, CUTBACK_RANGE, CUTBACK_STYLES, DEFAULT_CLEARANCE, DEFAULT_CUTBACK, DEFAULT_LINGUAL_MIN, DEFAULT_OCCLUSAL,
-  DEFAULT_SHOULDER, DEFAULT_TIP_RADIUS, DEFAULT_TIP_RADIUS_ANTERIOR_CUTBACK, DEPTH_RANGE, GINGIVAL_SIDES, HEIGHT, LINGUAL_MIN_RANGE, LINGUAL_STYLES, NO_DEPTH,
+  DEFAULT_SHOULDER, DEFAULT_TIP_RADIUS, DEFAULT_TIP_RADIUS_ANTERIOR_CUTBACK, DEPTH_RANGE, GINGIVAL_SIDES, HEIGHT, cutbackHeight, LINGUAL_MIN_RANGE, LINGUAL_STYLES, NO_DEPTH,
   OCCLUSAL_RANGE, SHAPE_LABEL, SHOULDER_RANGE, TIP_RADIUS_RANGE, cutbackStyleFor, defaultClearance, defaultTipRadius, family, isLibrary, withShape,
   DEFAULT_ROUND_ANTERIOR, ROUND_MODES, ROUND_RANGE, defaultRound,
 } from './stumpSpec';
@@ -39,7 +39,7 @@ const ROUND_TIP = {
  * flagged `abutmentFinish`: Gingival Depth, tips, anterior lingual, the stump grown to the
  * antagonist), anterior (FDI x1-x3: the lingual option is only for these), round (the target is
  * flagged `cutbackRound`: the cutback's old/new switch and cutback_round_mm), byHeight (the target
- * is flagged `stumpHeight`: a posterior's cutback by the finished stump's height).
+ * is flagged `stumpHeight`: a cutback by the finished stump's height).
  */
 const StumpOptions = ({
   spec, setSpec, shapes, product, busy, hasPrep, hasRing, shownAxis, onCaptureView, onLookAlong, finish = false, anterior = false,
@@ -48,7 +48,7 @@ const StumpOptions = ({
   const set = patch => setSpec(prev => ({ ...prev, ...patch }));
   const cutback = spec.shape === 'cutback';
   const library = isLibrary(spec);
-  const height = HEIGHT[family(spec.shape)];
+  const height = cutback && byHeight ? cutbackHeight(anterior) : HEIGHT[family(spec.shape)];
   const disabled = Boolean(busy);
   // mode=stump's library stump on a `finish` target grows to the antagonist.
   const grow = finish && product === 'stump' && spec.shape === 'library';
@@ -62,9 +62,9 @@ const StumpOptions = ({
   const rounding = cutback && round;
   const roundNew = (spec.roundMode ?? 'new') === 'new';
   const roundDefault = defaultRound(anterior);
-  // A posterior's cutback by its height (stump_height_mm): then no occlusal reduction, and
-  // cutback_mm does nothing either way.
-  const cutHeight = cutback && byHeight && !anterior;
+  // A cutback by its height (stump_height_mm): then no occlusal reduction. cutback_mm does nothing
+  // on a posterior either way; an anterior's follows the height.
+  const cutHeight = cutback && byHeight;
   const heightManual = spec.heightMode === 'manual' && (!cutback || cutHeight);
 
   return <>
@@ -125,7 +125,11 @@ const StumpOptions = ({
     {cutHeight && <Radio.Group
       className='option-radios'
       value={spec.heightMode}
-      onChange={e => set({ heightMode: e.target.value })}
+      onChange={e => set({
+        heightMode: e.target.value,
+        // the library stump's starting height is low for an anterior
+        ...(anterior && spec.height === HEIGHT.library.initial ? { height: height.initial } : {}),
+      })}
       disabled={disabled}
       options={[{ label: '高度：由咬合面內縮決定（預設）', value: 'auto' }, { label: '指定高度', value: 'manual' }]}
     />}
@@ -135,7 +139,7 @@ const StumpOptions = ({
         <InputNumber min={height.range[0]} max={height.range[1]} step={cutback ? 0.1 : 0.5} value={spec.height}
           onChange={v => set({ height: v ?? height.initial })} disabled={disabled} />
       </label>}
-      {cutback && !cutHeight && <label>
+      {cutback && (!cutHeight || (anterior && !heightManual)) && <label>
         軸面內縮（mm）
         <InputNumber min={CUTBACK_RANGE[0]} max={CUTBACK_RANGE[1]} step={0.1} value={spec.cutbackMm}
           onChange={v => set({ cutbackMm: v ?? DEFAULT_CUTBACK[cutbackStyleFor(spec, anterior)] })} disabled={disabled} />
@@ -202,8 +206,9 @@ const StumpOptions = ({
       {cutback && (product === 'peek'
         ? <>牙冠照樣長在資料庫支台齒上（外壁和選「資料庫支台齒」相同），回傳的支台齒是這顆牙冠往內縮剩下的部分。</>
         : <>先用資料庫支台齒（自然高度、離對咬 {DEFAULT_CLEARANCE} mm）生成牙冠再往內縮；牙冠半透明畫在支台齒外面。</>)}
-      {cutHeight && <> 指定高度（測試版）：修整後的支台齒，沿插入方向從 margin 平均高度量到頂端；主機自己找咬合面要降多少，做不到時給最接近的並說明。軸面內縮在後牙不用填：牙冠各處固定至少留 0.5 mm。生成之後可以在結果下面拉高度，不用重跑 AI。</>}
-      {cutback && byHeight && anterior && <> 前牙還不能指定高度。</>}
+      {cutHeight && <> 指定高度（測試版）：修整後的支台齒，沿插入方向從 margin 平均高度量到頂端；主機自己找咬合面要降多少，做不到時給最接近的並說明。{anterior
+        ? '前牙：牙冠照預設至少留 1.0 mm，要比預設高時才跟著減，最少 0.5 mm。'
+        : '軸面內縮在後牙不用填：牙冠各處固定至少留 0.5 mm。'}生成之後可以在結果下面拉高度，不用重跑 AI。</>}
       {rounding && (roundNew
         ? <> 軸面圓潤（測試版）：σ 越大稜角越圓（0–{ROUND_RANGE[1]}，預設前牙 {DEFAULT_ROUND_ANTERIOR}、後牙 0；清空＝回預設{roundDefault === 0 ? '；這顆是後牙，預設不圓潤，要比對請填 σ' : ''}）。頂端會因此變低時，服務自動把切端切面往上補；薄的切端仍掉太多就把 σ 減半，紀錄會寫實際用的 σ。</>
         : <> 軸面不圓潤＝12-03 改之前的切法（送 0），和圓潤的比對用。</>)}

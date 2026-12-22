@@ -7,7 +7,7 @@ import HeightTags from './HeightTags';
 import {
   CROWN_TOP_RANGE, CROWN_WALL_RANGE, CUTBACK_RANGE, DEFAULT_CROWN_TOP, DEFAULT_CROWN_WALL, DEFAULT_CUTBACK,
   DEFAULT_LINGUAL_MIN, DEFAULT_OCCLUSAL, DEFAULT_SHOULDER, DEFAULT_TIP_RADIUS, DEFAULT_TIP_RADIUS_ANTERIOR_CUTBACK,
-  HEIGHT, LINGUAL_MIN_RANGE, OCCLUSAL_RANGE, ROUND_RANGE, SHOULDER_RANGE, TIP_RADIUS_RANGE, defaultRound,
+  HEIGHT, cutbackHeight, LINGUAL_MIN_RANGE, OCCLUSAL_RANGE, ROUND_RANGE, SHOULDER_RANGE, TIP_RADIUS_RANGE, defaultRound,
 } from './stumpSpec';
 
 // The options built again here, by the service's request names (stump-wasm/README.md 〈Options〉).
@@ -143,7 +143,7 @@ const StumpLiveSection = ({ result, live, anterior, onBuilt, onRestore }) => {
   const ready = session.status === 'ready';
   const kind = session.kind;
   const server = Boolean(session.server);
-  const byHeight = server && kind === 'cutback' && !anterior;
+  const byHeight = server && kind === 'cutback';
 
   const send = next => {
     const sent = clean(next);
@@ -250,11 +250,16 @@ const StumpLiveSection = ({ result, live, anterior, onBuilt, onRestore }) => {
       </div>}
 
       {byHeight && <>
-        {slider('stump_height_mm', '支台齒高度', HEIGHT.library.range, 0.1, 2, {
-          value: shown?.final?.height_mm, note: live.busy ? '計算中' : '照咬合面內縮算出來的', drops: { cutback_occlusal_mm: null },
+        {slider('stump_height_mm', '支台齒高度', cutbackHeight(anterior).range, 0.1, 2, {
+          value: shown?.final?.height_mm, note: live.busy ? '計算中' : '照咬合面內縮算出來的',
+          drops: { cutback_occlusal_mm: null, cutback_mm: null },
         })}
         {slider('cutback_occlusal_mm', '咬合面內縮', OCCLUSAL_RANGE, 0.05, 2, {
           value: shown?.occlusal_mm, note: live.busy ? '計算中' : options.stump_height_mm != null ? '照高度算出來的' : 'AI 用的', drops: { stump_height_mm: null },
+        })}
+        {anterior && slider('cutback_mm', '軸面內縮（牙冠至少留）', CUTBACK_RANGE, 0.05, 2, {
+          value: shown?.cutback_mm, note: live.busy ? '計算中' : options.stump_height_mm != null ? '跟著高度' : 'AI 用的',
+          drops: { stump_height_mm: null },
         })}
         {status}
       </>}
