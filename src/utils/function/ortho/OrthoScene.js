@@ -142,6 +142,7 @@ class OrthoScene {
    * left before setActive(true) on the one being entered: each saves the view it is handing back.
    */
   setActive(active) {
+    this.init(); // a hot reload brings a new OrthoScene to an editor that is already there
     const control = Editor.control;
     if (!this.root || !control || active === this.active) return;
     this.views[this.active ? 'mine' : 'other'] = this.saveView();

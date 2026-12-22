@@ -31,10 +31,9 @@ function App({ appSwitcher }) {
   const [isLoading, setIsLoading] = useState(false);
   const [fdi, setFdi] = useState(null);
   const [allToothFdi, setAllToothFdi] = useState('');
+  // A tab's key, or 'toothalign': AI分牙・排牙 showing API v1's panel, which has a view of its own.
+  // (A hook more or less here remounts App on a hot reload, and every open page loses its 3D view.)
   const [tab, setTab] = useState('design');
-  // AI分牙・排牙 has its flow and, one link away, API v1's panel, each with a view of its own
-  const [orthoV1, setOrthoV1] = useState(false);
-  const view = tab === 'ortho' && orthoV1 ? 'toothalign' : tab;
   const scene = useCaseScene();
   const prepJaw = jawOfFdi(fdi);
 
@@ -58,18 +57,18 @@ function App({ appSwitcher }) {
   // themselves, on their own layer; every other tab shows the case. Leave before entering: each one
   // saves the camera view it hands back, so the one being left has to go first.
   useEffect(() => {
-    if (view !== 'preview') PreviewScene.setActive(false);
-    if (view !== 'scanbody') ScanBodyScene.setActive(false);
-    if (view !== 'ortho') OrthoScene.setActive(false);
-    if (view !== 'toothalign') ToothAlignScene.setActive(false);
-    if (view === 'preview') PreviewScene.setActive(true);
-    if (view === 'scanbody') ScanBodyScene.setActive(true);
-    if (view === 'ortho') OrthoScene.setActive(true);
-    if (view === 'toothalign') ToothAlignScene.setActive(true);
-    MarginEditor.setSuspended(['preview', 'scanbody', 'ortho', 'toothalign'].includes(view));
+    if (tab !== 'preview') PreviewScene.setActive(false);
+    if (tab !== 'scanbody') ScanBodyScene.setActive(false);
+    if (tab !== 'ortho') OrthoScene.setActive(false);
+    if (tab !== 'toothalign') ToothAlignScene.setActive(false);
+    if (tab === 'preview') PreviewScene.setActive(true);
+    if (tab === 'scanbody') ScanBodyScene.setActive(true);
+    if (tab === 'ortho') OrthoScene.setActive(true);
+    if (tab === 'toothalign') ToothAlignScene.setActive(true);
+    MarginEditor.setSuspended(['preview', 'scanbody', 'ortho', 'toothalign'].includes(tab));
     // AI齒位 shows the case (layer 0) with its own labels on it, only while it is open.
-    TeethIdMarkers.setActive(view === 'teethid');
-  }, [view]);
+    TeethIdMarkers.setActive(tab === 'teethid');
+  }, [tab]);
 
   // The margin is drawn on the arch that holds the tooth. While the FDI field holds
   // something that is not an FDI yet -- "3" on the way to "36" -- keep whatever is attached,
@@ -92,7 +91,7 @@ function App({ appSwitcher }) {
             <Tabs
               className='side-tabs'
               size='small'
-              activeKey={tab}
+              activeKey={tab === 'toothalign' ? 'ortho' : tab}
               onChange={setTab}
               items={[
                 {
@@ -146,7 +145,7 @@ function App({ appSwitcher }) {
                   // of scans (or the design tab's, one click away).
                   key: 'ortho',
                   label: 'AI分牙・排牙',
-                  children: <OrthoTab v1={orthoV1} onV1={setOrthoV1} />,
+                  children: <OrthoTab tab={tab} setTab={setTab} />,
                 },
                 {
                   key: 'legacy',
@@ -158,10 +157,10 @@ function App({ appSwitcher }) {
           </aside>
           <main className='viewport'>
             <div ref={containerRef} className='editor' />
-            {view === 'preview' ? <PreviewOverlay />
-              : view === 'scanbody' ? <ScanBodyLegend />
-                : view === 'ortho' ? <OrthoOverlay />
-                  : view === 'toothalign' ? <ToothAlignOverlay /> : <SceneOverlay />}
+            {tab === 'preview' ? <PreviewOverlay />
+              : tab === 'scanbody' ? <ScanBodyLegend />
+                : tab === 'ortho' ? <OrthoOverlay />
+                  : tab === 'toothalign' ? <ToothAlignOverlay /> : <SceneOverlay />}
           </main>
         </div>
       </Spin>
