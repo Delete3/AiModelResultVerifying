@@ -8,9 +8,10 @@ import createStumpServer from './stumpServer';
  * The stump of a mode=stump job built again in this browser for other options (the 即時調整 block):
  * the front end's WASM core, the same dist/ airdental gets (src/utils/function/stump-wasm/,
  * README.md there), on its own Worker. A job can be adjusted when its archive has
- * stump_rebuild.json (an ezai-pipeline with feature/stump-rebuild, 2026-12-09) and crown.ply.
- * A job that carries `rebuildStump` (a target flagged `stumpHeight`, 2026-12-22) is built again on its
- * box instead: this WASM is older than that pipeline's cutback and would not give the same stump.
+ * stump_rebuild.json (every production pipeline since 2026-12-10) and crown.ply.
+ * A job that carries `rebuildStump` (a cutback, on a target flagged `stumpHeight`) is built again on
+ * the service instead: this WASM's cutback is older than the pipelines' (2026-12-23) and would not
+ * give the same stump. A library stump is the same in both.
  *
  * Returns { session, last, busy, error, open(job), build(options), forget(), close() }:
  * - session: null (no job), { status: 'none', why } (this job cannot be adjusted),
@@ -60,7 +61,7 @@ const useStumpLive = () => {
         status: 'none',
         why: skipped ? `服務沒有附重算資料：${skipped}`
           : !job?.stumpCrown ? '結果沒有牙冠外壁（只有支台齒），沒有東西可以依據'
-            : '這台主機的 pipeline 不附重算資料（stump_rebuild.json）：目前只有「5090 · 支台齒 QC 測試」有',
+            : '結果沒有附重算資料（stump_rebuild.json）',
       });
       return;
     }

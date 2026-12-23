@@ -85,8 +85,8 @@ const AUTO_MODES = [
 const boolMode = value => (value === true ? 'on' : value === false ? 'off' : 'auto');
 
 /**
- * What the build says about the stump, as tags; `before` is the job's own record, `server`: its box
- * built it.
+ * What the build says about the stump, as tags; `before` is the job's own record, `server`: the
+ * service built it.
  */
 const buildTags = (build, before, server) => {
   const stump = build.record?.stump ?? {};
@@ -114,9 +114,9 @@ const buildTags = (build, before, server) => {
 
 /**
  * 即時調整: the job's stump built again in this browser when its options change (useStumpLive), the
- * same as the service would for those options; the crown does not change. A job from a target flagged
- * `stumpHeight` is built again on its box instead (rebuild_from, on release), and there a
- * posterior's cutback has a height slider: the height and the occlusal reduction are one choice, so
+ * same as the service would for those options; the crown does not change. A cutback from a target
+ * flagged `stumpHeight` (every production one) is built again on the service instead (rebuild_from, on
+ * release), and there it has a height slider: the height and the occlusal reduction are one choice, so
  * moving either lets go of the other, which then shows what the build found. Each build goes on screen
  * (onBuilt) in place of the job's stump, and step 6 follows it; 「回到 AI 的結果」 puts the job's back
  * (onRestore).
@@ -222,7 +222,7 @@ const StumpLiveSection = ({ result, live, anterior, onBuilt, onRestore }) => {
   </>;
 
   return <div className='stump-live'>
-    <div className='sub-title'>{server ? '調整支台齒（主機重建，測試版）' : '即時調整支台齒（瀏覽器重算，測試版）'}</div>
+    <div className='sub-title'>{server ? '調整支台齒（主機重建）' : '即時調整支台齒（瀏覽器重算，測試版）'}</div>
     {session.status === 'none' && <p className='panel-note'>這個結果不能即時調整：{session.why}。</p>}
     {session.status === 'failed' && <Alert type='error' showIcon message='重算模組載入失敗' description={session.why} />}
     {session.status === 'opening' && <div className='panel-note'><Spin size='small' /> 載入中…</div>}

@@ -234,7 +234,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
   const finish = Boolean(site.abutmentFinish);
   // ... and since 2026-12-03 (ezai-pipeline 25e8e30) the cutback's rounding, cutback_round_mm.
   const round = Boolean(site.cutbackRound);
-  // ... and since 2026-12-22 (feature/stump-height) a cutback by its height.
+  // ... and a cutback by its height (feature/stump-height; the production targets since 2026-12-23).
   const byHeight = Boolean(site.stumpHeight);
   // A crown or a PEEK abut takes the AI margin or a custom one; a site with no abutment has no
   // finish line for the margin model to find.

@@ -1,6 +1,6 @@
 # 牙冠設計 API 串接說明
 
-文件版本：2026-12-22（**請保管 `job_id`**，回報問題時要靠它，見「保管 `job_id`」和改接清單第 13 項；每筆單會另存一份，只用來查問題）。之前：2026-12-15 下午（**支台齒可以換參數重建、不重跑 AI**：`inputs.rebuild_from`，經分派器約 2 秒，牙冠不變；見「無支台齒與支台齒」→「換支台齒參數重建」與改接清單第 12 項）。之前：2026-12-15（**牙冠預設改成 v4＋咬合面紋路**：不帶 `crown_model` 時，小臼齒、大臼齒用 v4 模型加紋路，其他牙位照舊用 v3；原本的 `heygears` 改名 `v4`（舊名照收），`heygears_v1` 下架。見「牙冠模型」）。之前：2026-12-14（支台齒的植體位置、軸向可以直接用「掃描桿定位」分頁的 `mode: scanbody` 結果，見「無支台齒與支台齒」與改接清單第 11 項。API 本身沒有改）。之前：2026-12-03（支台齒還在依 QC 回饋調整的參數從文件拿掉，請不要送，見「無支台齒與支台齒」；改正 `cutback` 前牙、後牙的預設做法與 `mode=stump` 離對咬的預設；寫清楚 `stump_height_mm` 2026-12-02 起的意思。API 本身沒有改）。之前：2026-12-02 晚上（改寫成以新寫法為主：最前面加「改接清單」、使用流程與範例改用 `mode`、上下顎不用先標、一筆多顆；補上 `auto_orient=false` 兩顎要用同一個旋轉、帶座標的參數也要在轉過的座標，`inputs.scans` 不能和 `margin_pts`、`stump_url` 一起送，一筆多顆時 `all_tooth_numbers` 要自己填。API 本身沒有改）。之前：2026-12-02（支台齒照 QC 修整：齦下深度、尖端圓角、前牙舌側補直、修平順、肩台帶，資料庫支台齒的高度從牙冠定，見「無支台齒與支台齒」；`mode`、一筆多顆、不給齒位由 AI 判、口掃 AI、`auto_orient=false`、指出上下顎檔案放反，兩站都有；margin AI 換新模型，見「更新內容」）。之前：2026-11-18 傍晚（PEEK abut 的外壁下緣也整理成一圈）；2026-11-18 下午（支台齒 `mode=stump`：預設多回牙冠外壁、`outputs` 選要哪些檔、收掃描桿的位置與軸向、送回改過的支台齒重做外壁（`stump_shape=supplied`）、回報外壁厚度；外壁下緣整理成一圈）；2026-11-18 呼叫方式改以 **AI 分派器**為主，直連主機的方式移到最後一節「直連主機（舊方式）」；2026-11-18 補上支台齒 `mode=stump` 與無支台齒的 `stump_shape`；2026-11-17 台中也有 `crown_model=heygears`、`occlusal_detail`；2026-11-11 `crown_model=heygears` 換成新版模型，`occlusal_detail=1` 改上 HeyGears 咬合面紋路，舊版暫時保留為 `heygears_v1`；2026-11-04 貼合鄰牙不再留下折痕、新增 `occlusal_detail`；2026-11-03 新增 `crown_model=heygears`。每次 API 更新的內容，見同一處的「更新內容」（changelog.md）。
+文件版本：2026-12-23（**`cutback` 支台齒可以直接指定高度**：送 `stump_height_mm`；後牙的 `cutback_mm` 不再有作用；尖端修圓的做法改好。見「無支台齒與支台齒」→「`cutback` 的高度」與改接清單第 14 項）。之前：2026-12-22（**請保管 `job_id`**，回報問題時要靠它，見「保管 `job_id`」和改接清單第 13 項；每筆單會另存一份，只用來查問題）。之前：2026-12-15 下午（**支台齒可以換參數重建、不重跑 AI**：`inputs.rebuild_from`，經分派器約 2 秒，牙冠不變；見「無支台齒與支台齒」→「換支台齒參數重建」與改接清單第 12 項）。之前：2026-12-15（**牙冠預設改成 v4＋咬合面紋路**：不帶 `crown_model` 時，小臼齒、大臼齒用 v4 模型加紋路，其他牙位照舊用 v3；原本的 `heygears` 改名 `v4`（舊名照收），`heygears_v1` 下架。見「牙冠模型」）。之前：2026-12-14（支台齒的植體位置、軸向可以直接用「掃描桿定位」分頁的 `mode: scanbody` 結果，見「無支台齒與支台齒」與改接清單第 11 項。API 本身沒有改）。之前：2026-12-03（支台齒還在依 QC 回饋調整的參數從文件拿掉，請不要送，見「無支台齒與支台齒」；改正 `cutback` 前牙、後牙的預設做法與 `mode=stump` 離對咬的預設；寫清楚 `stump_height_mm` 2026-12-02 起的意思。API 本身沒有改）。之前：2026-12-02 晚上（改寫成以新寫法為主：最前面加「改接清單」、使用流程與範例改用 `mode`、上下顎不用先標、一筆多顆；補上 `auto_orient=false` 兩顎要用同一個旋轉、帶座標的參數也要在轉過的座標，`inputs.scans` 不能和 `margin_pts`、`stump_url` 一起送，一筆多顆時 `all_tooth_numbers` 要自己填。API 本身沒有改）。之前：2026-12-02（支台齒照 QC 修整：齦下深度、尖端圓角、前牙舌側補直、修平順、肩台帶，資料庫支台齒的高度從牙冠定，見「無支台齒與支台齒」；`mode`、一筆多顆、不給齒位由 AI 判、口掃 AI、`auto_orient=false`、指出上下顎檔案放反，兩站都有；margin AI 換新模型，見「更新內容」）。之前：2026-11-18 傍晚（PEEK abut 的外壁下緣也整理成一圈）；2026-11-18 下午（支台齒 `mode=stump`：預設多回牙冠外壁、`outputs` 選要哪些檔、收掃描桿的位置與軸向、送回改過的支台齒重做外壁（`stump_shape=supplied`）、回報外壁厚度；外壁下緣整理成一圈）；2026-11-18 呼叫方式改以 **AI 分派器**為主，直連主機的方式移到最後一節「直連主機（舊方式）」；2026-11-18 補上支台齒 `mode=stump` 與無支台齒的 `stump_shape`；2026-11-17 台中也有 `crown_model=heygears`、`occlusal_detail`；2026-11-11 `crown_model=heygears` 換成新版模型，`occlusal_detail=1` 改上 HeyGears 咬合面紋路，舊版暫時保留為 `heygears_v1`；2026-11-04 貼合鄰牙不再留下折痕、新增 `occlusal_detail`；2026-11-03 新增 `crown_model=heygears`。每次 API 更新的內容，見同一處的「更新內容」（changelog.md）。
 
 上傳一組上下顎口掃和要做牙冠的牙位（FDI），服務會自動擺正口掃、預測 margin（也可以用你畫好的 margin）、生成牙冠，最後回傳一個 zip。還沒有支台齒的位置（例如植體）也能做牙冠外壁（`no_abutment`），或做支台齒加上面的牙冠外壁（`mode=stump`），也能送回你們改過的支台齒重做牙冠外壁，見「無支台齒與支台齒」。
 
@@ -25,12 +25,13 @@
 | 7 | 齒位全部由人填 | 可以先送 `mode: sites`（約 1 秒），拿 AI 建議的齒位與產品（牙冠、植體、橋體）預先填好，**讓人確認後**再送（見「AI 判的齒位要先讓人確認」） | 畫面上有確認這一步；`auto_accept` 目前一律 `false` |
 | 8 | 上下顎檔案放反沒有提醒 | 讀 `warnings`：`arch_swapped` 時提醒使用者確認上下顎（見「口掃 AI」） | 測試站把上下顎網址對調送一筆 `mode: orient`，畫面跳出提醒 |
 | 9 | AI 沒把握也照做 | 用到 AI 判斷的 job 送 `params.on_uncertain: stop`：上下顎沒把握時停下、回給人確認 | 沒把握時 `stopped_at` 是 `arch` |
-| 10 | 支台齒形狀要自己修 | `mode: stump`（`library`、`cutback`）2026-12-02 起預設就照 QC 修整，形狀由服務決定，**不要送修整的參數**；要讓技師調齦下深度就送 `gingival_depth_*`，指定高度送 `stump_height_mm`（見「無支台齒與支台齒」） | `manifest.json` 有 `stump.finish` |
+| 10 | 支台齒形狀要自己修 | `mode: stump`（`library`、`cutback`）2026-12-02 起預設就照 QC 修整，形狀由服務決定，**不要送修整的參數**；要讓技師調齦下深度就送 `gingival_depth_*`，指定高度送 `stump_height_mm`（2026-12-23 起 `cutback` 也可以；見「無支台齒與支台齒」） | `manifest.json` 有 `stump.finish` |
 | 11 | 支台齒的植體位置、軸向由人在畫面上點三點 | 先送 `mode: scanbody`（2026-12-14 起，正式站），人確認後把 `platform: library` 那支的 `implant_position`、`implant_axis` 寫成 `"x,y,z"` 送進 `mode: stump`，不用轉座標。`O_M_M`、`O_R_M` 照舊手動三點。詳見「掃描桿定位」分頁的「API 串接文件」 | `manifest.json` 的 `stump.axis_source` 是 `implant_axis`，`stump.implant` 沒有「離 margin 太遠」的警告 |
 | 12 | 技師改支台齒的肩台寬、高度、內縮量時，重送整筆 `mode: stump`（經分派器約 7 秒，牙冠也會變） | `mode: stump`＋`inputs.rebuild_from: "job:<上一筆>"`＋要改的支台齒參數（2026-12-15 起，見「換支台齒參數重建」）；不重跑 AI，牙冠不變，約 2 秒 | 結果 `manifest.json` 有 `rebuilt_from`，`crown.ply` 和上一筆逐位元組相同 |
 | 13 | 沒有存 `job_id`，回報問題時找不到是哪一筆 | 每筆 job 的 `job_id` 和病例存在一起，建議至少保留半年，失敗的也要存（見「保管 `job_id`」） | 在你們的系統打開一個舊病例，查得到每一筆的 `job_id` |
+| 14 | `cutback` 支台齒要多高，用 `cutback_occlusal_mm` 換算；或用 `cutback_mm` 調後牙 | 直接送 `stump_height_mm`，服務自己找咬合面要降多少（2026-12-23 起，見「`cutback` 的高度」）。它和 `cutback_occlusal_mm` 只能送一個；後牙不要再送 `cutback_mm`（沒有作用）。技師在畫面上拉高度時，配第 12 項的 `rebuild_from` | 結果 `manifest.json` 的 `stump.final.height_mm` 和你送的差 0.1 mm 以內；牙冠容不下時 `stump.height_asked.limited` 有原因、`warnings` 有說明 |
 
-第 1–3、5、6、13 項是建議一定要接的；第 4 項只在你們的口掃本來就轉到擺正座標時才有用；第 7–12 項看你們的畫面要不要用。
+第 1–3、5、6、13 項是建議一定要接的；第 4 項只在你們的口掃本來就轉到擺正座標時才有用；第 7–12、14 項看你們的畫面要不要用。
 
 ## 經分派器和直連主機的差別
 
@@ -374,7 +375,7 @@
 |---|---|
 | 不帶（只有 `no_abutment`） | 一般的虛擬支台齒：高度＝牙齦到對咬的距離減 1.5 mm（限制在 1.5–4.0 mm），錐度 8°。牙齦到對咬不到 3 mm 時放不下牙冠，`warnings` 會說明 |
 | `library` | 形狀取自 EZCAD 支台齒資料庫，不會比 margin 寬。高度：`mode=stump` 有做牙冠時（預設）長在牙冠裡面，頂端在牙冠頂下方約 1.5 mm，前牙跟著牙冠傾斜；沒做牙冠時長高到接近鄰牙（最高 8 mm），離對咬至少 1.5 mm。PEEK abut 用同牙位真實支台齒的高度，離對咬至少 1.0 mm（最低 2.0 mm）。高度怎麼來的記在 `manifest.json` 的 `stump`；對咬太近、長不高時 `warnings` 會說明 |
-| `cutback` | 先在 `library` 支台齒上生成牙冠，再把牙冠往內縮一層牙冠的厚度，剩下的就是支台齒。`mode=stump` 回的 `crown.ply` 就是這顆牙冠（整平鄰接後），支台齒是從它內縮來的。怎麼內縮由服務依牙位決定（前牙、後牙不同），還在依 QC 的回饋調整。空間不夠切不出來時改回 `library` 支台齒並在 `warnings` 說明 |
+| `cutback` | 先在 `library` 支台齒上生成牙冠，再把牙冠往內縮一層牙冠的厚度，剩下的就是支台齒。`mode=stump` 回的 `crown.ply` 就是這顆牙冠（整平鄰接後），支台齒是從它內縮來的。支台齒要多高可以直接指定，見下面「`cutback` 的高度」。怎麼內縮由服務依牙位決定（前牙、後牙不同），還在依 QC 的回饋調整。空間不夠切不出來時改回 `library` 支台齒並在 `warnings` 說明 |
 | `virtual`（`mode=stump`） | 和 PEEK abut 同一種虛擬支台齒 |
 | `supplied`（`mode=stump`） | **你們的支台齒**（`inputs.stump_url`），例如上一筆的 `stump.ply` 在你們的軟體改過後送回來。它的開口邊緣就是 margin（不收 `margin_pts`）：服務沿這條邊把口掃切開、縫上這顆支台齒，再**重新生成**牙冠外壁。支台齒本身不會被改動（只在開口邊緣多了和口掃共用的頂點）。要給齦線以上的部分、只有一個開口、開口至少 8 點；封閉的整顆支台齒（含齦線以下）還不收，另一個超過 3 mm 的開口也不收（都是 `input_rejected`）；小於 3 mm 的小洞照收並加警告 |
 
@@ -385,16 +386,34 @@
 | `outputs` | `mode=stump` | 逗號分隔：`stump`、`crown`、`scan_with_stump` | zip 裡要哪些檔。不帶＝`stump,crown`（`supplied`＝`crown`）。只有不要 `crown` 的 `library`／`virtual` 支台齒會跳過牙冠（約 1 秒）；`cutback` 一定會做牙冠（支台齒從它內縮），不要 `crown` 只是不放進 zip。沒有 `crown` 又送 `contralateral`：`input_rejected` |
 | `implant_position` | `mode=stump` | `"x,y,z"`（原始口掃的座標，mm） | 掃描桿量到的植體平台中心，可以直接用 `mode: scanbody` 結果的 `implant_position`（只用 `platform: library`、人確認過的那支；見「掃描桿定位」分頁的串接文件）。**只記錄**（`manifest.json` 的 `stump.implant`：在 margin 下方多深、離 margin 中心多遠），不影響形狀；離 margin 太遠（可能是別的座標系）加警告 |
 | `implant_axis` | `mode=stump` 的 `library`、`cutback` | `"x,y,z"`（原始口掃的座標，正負都可） | 掃描桿量到的植體軸向，可以直接用 `mode: scanbody` 結果的 `implant_axis`。沒送 `insertion_axis` 時支台齒沿這個方向立起（`stump.axis_source` 寫 `implant_axis`），也記下它和實際插入方向的夾角 |
-| `stump_height_mm` | `no_abutment` 或 `mode=stump` | 虛擬支台齒 1.0–6.0；`library` 1.5–8.0 | 支台齒高度（從 margin 平均高度量到頂端）。2026-12-02 起 `mode=stump` 的 `library` 照你給的高度做，離對咬太近只加警告；有做牙冠時，是在牙冠裡面要長到的高度 |
+| `stump_height_mm` | `no_abutment` 或 `mode=stump` | 虛擬支台齒 1.0–6.0；`library` 1.5–8.0；`cutback` 後牙 1.5–8.0、前牙 1.5–12.0 | 支台齒高度（從 margin 平均高度量到頂端）。`cutback`（2026-12-23 起）：**做好的**支台齒的高度，見下面「`cutback` 的高度」，不能和 `cutback_occlusal_mm` 一起送。`library`：2026-12-02 起 `mode=stump` 的 `library` 照你給的高度做，離對咬太近只加警告；有做牙冠時，是在牙冠裡面要長到的高度 |
 | `stump_shoulder_mm` | 同上 | 0.3–1.5（虛擬支台齒不帶＝0.8，`library`／`cutback` 不帶＝0.6） | 肩台寬（從 margin 往內） |
 | `stump_shape` | 同上 | `library`、`cutback`；`mode=stump` 還有 `virtual`、`supplied` | 見上表 |
 | `insertion_axis` | `library`、`cutback` | `"x,y,z"`（原始口掃的座標，正負都可） | 支台齒立起的方向。不帶＝有 `implant_axis` 就用它，否則牙位自然的傾斜（前牙有做牙冠時再往牙冠的軸傾斜）。離咬合方向超過 60° 時 job 會 `failed`（`input_rejected`），超過 30° 加警告 |
-| `cutback_mm`、`cutback_occlusal_mm` | `cutback` | 0.5–2.5（不帶＝1.0）、0.5–3.0（不帶＝1.8） | 牆內縮多少、咬合面沿插入方向往下降多少（mm） |
+| `cutback_occlusal_mm` | `cutback` | 0.5–3.0（不帶＝1.8） | 支台齒頂端從牙冠的咬合面沿插入方向往下降多少（mm）。這不是牙冠的厚度，也不是支台齒的高度：想要多高請送 `stump_height_mm`，兩個只能送一個（都送回 422 或 `input_rejected`） |
+| `cutback_mm` | `cutback`，**只有前牙**（牙位第二碼 1–3） | 0.5–2.5（不帶＝1.0） | 牙冠在支台齒上**任何方向**至少留多厚（mm），靠近肩台的 2 mm 漸漸收薄。不是「牆內縮多少」：牆的位置主要由 margin、肩台寬決定，要調牆請改 `stump_shoulder_mm`。**後牙（2026-12-23 起）固定留 0.5 mm，送了沒有作用**：job 照做，`warnings` 和 `request.no_effect` 會列出來 |
 | `gingival_depth_buccal_mm`、`gingival_depth_lingual_mm`、`gingival_depth_mesial_mm`、`gingival_depth_distal_mm` | `mode=stump`（`supplied` 除外）、PEEK abut（`no_abutment`） | −3～0（不帶＝0；負＝往齦下） | 2026-12-02 起。margin 在頰（唇）、舌、近心、遠心往齦下降多少，四個值沿一圈依角度內插（同 Dent Designer 的 Gingival Depth）。支台齒、縫進去的口掃、牙冠沿插入方向一起往下移，牙冠在支台齒上的厚度不變、margin 上方 2 mm 以上形狀不變。`stump.ply` 的開口邊＝降低後的 margin；`margin.json` 的 `sunk` 有降低後的 margin；`manifest.json` 的 `stump.gingival_depth` 記四個值 |
 
 上表沒有的支台齒參數（例如 `cutback_style`、`stump_clearance_mm`，以及 2026-12-02 那一版文件列過的修整參數）還在依 QC 的回饋調整，預設和效果還會改，**請不要送**；不送就是服務的預設。
 
 **支台齒的修整（2026-12-02 起預設就做，`library`、`cutback`）**：依 QC 的回饋，支台齒做好、牙冠做好之後再修：尖端和凸起的邊修圓、前牙舌側凹進去的牆補直、整顆修平順、最下面約 1 mm 重建成平順的肩台帶；資料庫支台齒（`library`）有做牙冠時長在牙冠裡面，前牙跟著牙冠傾斜、頂端轉到切端的方向，門牙面向兩顆鄰牙。所以同一份輸入的 `stump.ply`、`crown.ply` 和 2026-12-02 以前不同，QC 再調整時也還會變（會寫在「更新內容」）。修整不會讓牙冠穿進支台齒；補直、修平順、長在牙冠裡面時，牙冠在支台齒上至少留 0.6 mm。`manifest.json` 的 `stump.finish`、`stump.in_crown` 記每一步做了什麼。齦下深度（`gingival_depth_*`）預設 0，不送就不變。PEEK abut（`no_abutment`）只收齦下深度，其他修整不做。
+
+**`cutback` 的高度（2026-12-23 起）**：送 `stump_height_mm`，做出來的支台齒就是那個高度。
+
+- **量法**：從 margin 的平均高度，沿插入方向量到**做好的**（修整後的）支台齒頂端。服務自己找咬合面要降多少，所以不管那次的 AI 牙冠長怎樣，同一個數字做出來的高度都一樣。不送就和以前一樣，咬合面降 1.8 mm。
+- **能做多高由牙冠決定**：牙冠容得下時誤差在 0.1 mm 以內。容不下時不會失敗，給做得到的最接近高度，並在 `warnings` 說明。
+- **牙冠至少留多厚**：後牙各處 0.5 mm。前牙照預設留 1.0 mm，只有要比預設更高時才跟著變薄，最少 0.5 mm；同時送了 `cutback_mm` 就照你送的留，高度會被它擋住。實測 19 顆前牙：比預設高 0.5 mm 有 16 顆做得到（牙冠最薄處的中位數 0.64 mm），高 1.0 mm 有 11 顆做得到（0.48 mm）。
+- **結果**（`manifest.json` 的 `stump`；PEEK abut 在 `no_abutment`）：
+
+| 欄位 | 內容 |
+|---|---|
+| `final.height_mm` | 做好的支台齒高度，從 margin 平均高度量。沒送高度時也有，`library` 也有 |
+| `final.height_above_margin_top_mm` | 同一個頂端，改從 margin **最高點**量（AIrDesign 面板的「核心高度」），比上面少約 0.7–1.6 mm |
+| `height_asked` | 有送高度才有：`asked_mm`（你要的）、`off_mm`（做出來減掉要的）、`limited`（`null`＝做到了；`tallest`＝牙冠容不下更高；`lowest`＝不能再低；`not_cut`＝牙冠太矮切不出來，改回 `library` 支台齒） |
+| `occlusal_mm`、`cutback_mm` | 實際用的咬合面內縮、牙冠至少留的厚度 |
+
+- **不知道要填多少時**：先不帶高度送一筆，讀 `stump.final.height_mm`，再用 `rebuild_from` 往上或往下換（約 2 秒，不重跑 AI）。
+- 指定高度時服務多算約 0.1–0.3 秒，少數前牙到 2 秒。
 
 `mode=stump` 做了牙冠時：
 
@@ -410,10 +429,12 @@
 | 要做什麼 | `mode` | `params` | `inputs` 另外要給 |
 |---|---|---|---|
 | 支台齒＋牙冠外壁（cutback，沿掃描桿的軸） | `stump` | `{"fdi": "26", "stump_shape": "cutback", "implant_axis": "0.1,-0.2,0.97"}` | `margin_pts` |
+| 支台齒＋牙冠外壁，支台齒 5 mm 高 | `stump` | `{"fdi": "26", "stump_shape": "cutback", "stump_height_mm": 5}` | `margin_pts` |
 | 只要資料庫支台齒（約 1 秒） | `stump` | `{"fdi": "26", "outputs": "stump"}` | `margin_pts` |
 | 改過的支台齒，重做牙冠外壁 | `stump` | `{"fdi": "26", "stump_shape": "supplied"}` | `stump_url`（不給 margin） |
 | PEEK abut（資料庫支台齒） | `crown` | `{"fdi": "21", "no_abutment": true, "stump_shape": "library"}` | `margin_pts`（帶了 margin 就是 `margin_override`） |
 | 換肩台寬重做支台齒（不重跑 AI，約 2 秒） | `stump` | `{"fdi": "26", "stump_shoulder_mm": 1.0}` | `rebuild_from: "job:<上一筆>"`（不給口掃、margin） |
+| 換高度重做支台齒（不重跑 AI，約 2 秒） | `stump` | `{"fdi": "26", "stump_height_mm": 4.5}` | `rebuild_from: "job:<上一筆>"`（不給口掃、margin） |
 
 ### 換支台齒參數重建，不重跑 AI：`rebuild_from`（2026-12-15 起）
 
@@ -429,7 +450,7 @@
 |---|---|
 | `inputs.rebuild_from` | `"job:<id>"`：你們 24 小時內成功的一筆 `mode: stump` job（重建出來的那筆也可以）。分派器自己把那筆的結果交給主機，不用上傳 |
 | `inputs.rebuild_from_url` | 改給那筆結果 zip 的網址（超過 24 小時、或結果存在你們那邊時；可以先 `POST /v2/uploads`）。和 `rebuild_from` 二選一 |
-| 可以改的參數 | 兩種支台齒：`stump_shoulder_mm`。`library`：`stump_height_mm`（在牙冠裡面要長到的高度）。`cutback`：`cutback_mm`、`cutback_occlusal_mm`。`outputs`：`stump,crown`（預設）或 `stump`。`fdi` 要和上一筆相同。沒送的照上一筆 |
+| 可以改的參數 | 兩種支台齒：`stump_shoulder_mm`。`library`：`stump_height_mm`（在牙冠裡面要長到的高度）。`cutback`：`stump_height_mm`（2026-12-23 起，成品的高度）或 `cutback_occlusal_mm`，送一個就放掉上一筆的另一個；前牙另有 `cutback_mm`。`outputs`：`stump,crown`（預設）或 `stump`。`fdi` 要和上一筆相同。沒送的照上一筆 |
 | 不收 | 口掃、`margin_pts`、`stump_url`；牙冠的參數（`crown_model`、`occlusal_detail`…）；`insertion_axis`、`implant_position`、`implant_axis`、`gingival_depth_*`；換 `stump_shape`；`outputs` 的 `scan_with_stump`。建單時就回 422 並列出名稱：要改這些請送新 job |
 | 回傳 | 上一筆的 zip，只換 `stump.ply`、`manifest.json`；`crown.ply` 等其他檔和上一筆逐位元組相同。`outputs: "stump"` 時沒有 `crown.ply`（這種結果不能再重建）。`manifest.json` 的 `rebuilt_from` 記上一筆的 `job_id`；`stump.fit` 是新支台齒和牙冠之間的厚度；`warnings` 是上一筆和支台齒無關的警告加上這次的 |
 | 不能重建的結果 | 沒有 `stump_rebuild.json` 的：2026-12-10 以前的、`supplied`、`virtual`、送了 `gingival_depth_*`、`cutback` 切不出來改回 `library` 的；原因在那筆 `manifest.json` 的 `stump.rebuild`。建單時 422 或 job `failed`（`input_rejected`），訊息說原因 |
@@ -437,6 +458,7 @@
 
 - 和「帶新參數送新 job」比：牙冠不變；支台齒和同一顆牙冠上的新 job 幾乎相同（99% 的點差 ≤ 0.0002 mm，少數頂點最多約 0.035 mm）。
 - 用上一筆的參數重建：`library` 支台齒和上一筆相同；`cutback` 多半差 ≤ 0.06 mm（`crown.ply` 存成 float32），上一筆在雲端做的偶爾約 0.2 mm。
+- 2026-12-23 以前做的 `cutback` 結果也能重建，但尖端會照新的做法修圓，所以即使用上一筆的參數，尖端也和上一筆不同；`library` 不變。
 - 只派給主機，不開雲端；沒有主機能做時建單回 503 `no_capacity`（可以改送新 job）。
 
 ## job 狀態
@@ -487,7 +509,7 @@
 - `backends.crown.antagonist_relief`：大於 0 表示備牙的咬合空間不夠，服務把對咬往外移了這麼多 mm 才做得出牙冠，`warnings` 也會說明；這種牙冠的咬合要另外處理。
 - `backends.crown.antagonist`：單顎時用的對咬替身。
 - `contact_fit`：和鄰牙的重疊處理前後的數字。
-- `stump`、`no_abutment`：支台齒的紀錄；`stump.fit`（外壁厚度、下緣離 margin 多遠）、`stump.crown_rim`、`no_abutment.crown_rim`（下緣整理），見「無支台齒與支台齒」。
+- `stump`、`no_abutment`：支台齒的紀錄；`stump.final`（做好的高度）、`stump.height_asked`（有指定高度時），見「`cutback` 的高度」；`stump.fit`（外壁厚度、下緣離 margin 多遠）、`stump.crown_rim`、`no_abutment.crown_rim`（下緣整理），見「無支台齒與支台齒」。
 - `request`：收到哪些參數（`sent`）、每個選項實際用的值，含預設（`applied`）、這個 `mode` 下沒有作用的參數（`no_effect`）。
 - `warnings`、`timings_ms`：警告與每一步的毫秒數（`jaw_ms`、`margin_ms`、`crown_ms`、`contact_fit_ms`、`total_ms`…）。
 - 同一份輸入在同一台得到逐位元組相同的牙冠。嘉義和台中之間只有浮點誤差等級的差異（牙冠中位數 ≤0.02 mm）。雲端的顯示卡不同，而 AI 預測的 margin（`full`、`margin_only`）對極小的數值差很敏感：少數病例和主機的 margin 差 0.5 mm 以上（13 例中 4–5 例），牙冠也跟著不同；哪一邊比較好沒有比過。在哪裡做的看 job 的 `where`。

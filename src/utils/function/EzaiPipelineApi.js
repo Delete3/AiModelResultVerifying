@@ -67,6 +67,14 @@ const PIPELINE_BASE = '/api/pipeline';
 // the stump under a no_abutment crown): ezai-pipeline f01a7a7 on both boxes since 2026-11-17, and
 // the dispatcher (both its sites, and Modal since that evening). A deployment without it answers
 // with a 422.
+//
+// `stumpHeight: true` marks a deployment where stump_height_mm with stump_shape=cutback is the
+// finished stump's height (ezai-pipeline feature/stump-height, on both boxes and Modal since
+// 2026-12-23): the service finds the occlusal reduction (the two together are a 422), and on a
+// posterior cutback_mm does nothing (the crown is kept 0.5 mm everywhere). An anterior's crown is
+// kept 1.0 mm, less only where a height asks for more, down to 0.5, unless cutback_mm is sent with
+// the height. A cutback from it is built again on the service (rebuild_from), not by the browser's
+// WASM, whose cutback is the older one; a library stump, which did not change, still is.
 const BASE_FORMATS = ['stl', 'ply', 'obj'];
 const TRI_FORMATS = [...BASE_FORMATS, 'tri'];
 
@@ -89,6 +97,7 @@ const PIPELINE_TARGETS = {
     occlusalDetail: true,
     // mode=stump and stump_shape since 2026-11-17 09:45 (ezai-pipeline f01a7a7).
     libraryStump: true,
+    stumpHeight: true,
   },
   // A second ezai-pipeline container on the same box and the same GPU services, for a build
   // that has not been promoted to 8031. Kept apart so trying one can never change what the
@@ -124,6 +133,7 @@ const PIPELINE_TARGETS = {
     // mode=stump and stump_shape=library|cutback since 2026-11-17 09:23 (ezai-pipeline f01a7a7).
     // Before that only the test endpoint /pipeline-stump/ had them (see the end of this list).
     libraryStump: true,
+    stumpHeight: true,
   },
   // The same box and the same proxy as above -- only how the meshes get there differs. The
   // scans go to object storage and the POST carries two URLs instead of 30 MB of body, so
@@ -147,6 +157,7 @@ const PIPELINE_TARGETS = {
     crownDefault: 'v4',
     occlusalDetail: true,
     libraryStump: true,
+    stumpHeight: true,
   },
   // The AI dispatcher's test site (2026-11-06; src/utils/function/DispatcherApi.js): the same
   // production pipelines, reached through ai-dispatcher v2 on the 226 box. 「分派器」 lets it
@@ -169,6 +180,7 @@ const PIPELINE_TARGETS = {
     crownDefault: 'v4',
     occlusalDetail: true,
     libraryStump: true,
+    stumpHeight: true,
   },
   cloud: {
     base: '/api/dispatcher',
@@ -185,6 +197,7 @@ const PIPELINE_TARGETS = {
     crownDefault: 'v4',
     occlusalDetail: true,
     libraryStump: true,
+    stumpHeight: true,
   },
   // There was a no-abutment test endpoint here, 'rtx5090_noabut' (/pipeline-noabut/ on the
   // Chiayi box, 2026-09-21 to 2026-10-07). It came down once that box's production pipeline
@@ -228,19 +241,14 @@ const PIPELINE_TARGETS = {
     abutmentFinish: true,
     cutbackRound: true,
   },
-  // TEMPORARY (2026-12-22): a cut-back stump by its height, ezai-pipeline main 9a2c13d +
-  // feature/stump-height on the Chiayi box (ezai2 /pipeline/stump-height/; the same proxy and the
-  // same `configuredAs` as the one above). `stumpHeight: true` marks it: stump_height_mm with
-  // stump_shape=cutback is the finished stump's height (the service finds the occlusal reduction;
-  // the two together are a 422), and on a posterior cutback_mm does nothing (the crown is kept 0.5 mm
-  // everywhere). An anterior's crown is kept 1.0 mm, less only where a height asks for more, down to
-  // 0.5, unless cutback_mm is sent with the height. A job from it is built again there
-  // (rebuild_from), not by the browser's WASM, whose cutback is the older one. The rest is main's.
-  // Remove it when the endpoint comes down.
+  // TEMPORARY (2026-12-22): the test endpoint a cut-back stump's height was tried on (ezai2
+  // /pipeline/stump-height/; the same proxy and the same `configuredAs` as the one above). In
+  // production since 2026-12-23: the same pipeline as 'rtx5090'. Remove it when the endpoint comes
+  // down.
   rtx5090_stumph: {
     base: '/api/pipeline-rtx5090/stump-height',
     label: '5090 · 支台齒高度測試',
-    hint: '嘉義 · 測試版：cutback 支台齒直接指定高度',
+    hint: '嘉義 · 12-23 已上正式，和「5090 ezai2」相同',
     remote: true,
     configuredAs: 'rtx5090',
     singleArch: true,
@@ -489,29 +497,63 @@ const UPPER_FDI = new Set([11, 12, 13, 14, 15, 16, 17, 18, 21, 22, 23, 24, 25, 2
 const singleArchTargets = () => Object.values(PIPELINE_TARGETS)
   .filter(site => site.singleArch && !site.panel).map(site => `「${site.label}」`).join(' 或 ');
 
-/**
- * A mode=stump job's stump built again on its box with other stump options (rebuild_from: the job's
- * own archive; its crown is kept and no AI runs, 0.3-1.5 s there): the stump as a PLY, its record
- * (manifest.stump) and the warnings. `options` by the service's field names, over the job's own.
- */
-const rebuildStump = async ({ site, archive, fdi, options, timeoutMs = 90000 }) => {
+/** rebuildStump's job sent to a box's own pipeline, the archive in the form: the result zip. */
+const rebuildOnBox = async ({ site, archive, params, timeoutMs }) => {
   const startedAt = performance.now();
   const form = new FormData();
-  form.append('fdi', String(fdi));
-  form.append('mode', PIPELINE_MODES.stump);
-  // The crown is the job's own, already here: only the stump comes back.
-  form.append('outputs', 'stump');
-  for (const [name, value] of Object.entries(options)) form.append(name, String(value));
+  for (const [name, value] of Object.entries(params)) form.append(name, value);
   form.append('rebuild_from', archive, 'job.zip');
+  let job = (await axios.post(`${site.base}/v1/jobs`, form, { timeout: timeoutMs })).data;
+  while (job.status === 'queued' || job.status === 'running') {
+    if (performance.now() - startedAt > timeoutMs) throw new Error(`重建超過 ${timeoutMs / 1000} 秒未完成`);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    job = (await axios.get(`${site.base}/v1/jobs/${job.job_id}`, { timeout: 30000 })).data;
+  }
+  if (job.status !== 'succeeded') throw new Error(describeError(job));
+  return (await axios.get(`${site.base}/v1/jobs/${job.job_id}/result`, { responseType: 'arraybuffer', timeout: timeoutMs })).data;
+};
+
+/**
+ * ... and through the dispatcher (api-v2 §13): the archive goes to S3 once a job, its URL (good for an
+ * hour; kept in `uploaded` for half of one) in the rebuilds' inputs -- not `job:<id>`, as the job is
+ * deleted there once its result is here. Always route auto: the cloud takes no rebuild.
+ */
+const ARCHIVE_URL_MS = 30 * 60 * 1000;
+const rebuildViaDispatcher = async ({ archive, uploaded, params, timeoutMs }) => {
+  const startedAt = performance.now();
+  if (!uploaded.url || performance.now() - uploaded.at > ARCHIVE_URL_MS) {
+    uploaded.url = (await uploadToDispatcher(archive, 'stump_job.zip', timeoutMs)).get_url;
+    uploaded.at = performance.now();
+  }
+  const { mode, ...rest } = params;
+  let view = await createDispatcherJob({ mode, route: 'auto', inputs: { rebuild_from_url: uploaded.url }, params: rest });
+  while (view.status === 'queued' || view.status === 'running') {
+    if (performance.now() - startedAt > timeoutMs) throw new Error(`重建超過 ${timeoutMs / 1000} 秒未完成`);
+    view = await getDispatcherJob(view.id, 10);
+  }
+  if (view.status !== 'succeeded') throw new Error(describeDispatcherFailure(view));
+  const zip = await fetchDispatcherResult(view.id, timeoutMs);
+  deleteDispatcherJob(view.id);
+  return zip;
+};
+
+/**
+ * A mode=stump job's stump built again on the service with other stump options (rebuild_from: the
+ * job's own archive; its crown is kept and no AI runs, 0.3-1.5 s there): the stump as a PLY, its record
+ * (manifest.stump) and the warnings. `options` by the service's field names, over the job's own.
+ * `uploaded`: an object the job keeps, for where the dispatcher finds its archive.
+ */
+const rebuildStump = async ({ site, archive, uploaded, fdi, options, timeoutMs = 90000 }) => {
+  const startedAt = performance.now();
+  const params = {
+    fdi: String(fdi),
+    mode: PIPELINE_MODES.stump,
+    // The crown is the job's own, already here: only the stump comes back.
+    outputs: 'stump',
+    ...Object.fromEntries(Object.entries(options).map(([name, value]) => [name, String(value)])),
+  };
   try {
-    let job = (await axios.post(`${site.base}/v1/jobs`, form, { timeout: timeoutMs })).data;
-    while (job.status === 'queued' || job.status === 'running') {
-      if (performance.now() - startedAt > timeoutMs) throw new Error(`重建超過 ${timeoutMs / 1000} 秒未完成`);
-      await new Promise(resolve => setTimeout(resolve, 200));
-      job = (await axios.get(`${site.base}/v1/jobs/${job.job_id}`, { timeout: 30000 })).data;
-    }
-    if (job.status !== 'succeeded') throw new Error(describeError(job));
-    const zip = (await axios.get(`${site.base}/v1/jobs/${job.job_id}/result`, { responseType: 'arraybuffer', timeout: timeoutMs })).data;
+    const zip = await (site.dispatcher ? rebuildViaDispatcher : rebuildOnBox)({ site, archive, uploaded, params, timeoutMs });
     const manifest = JSON.parse(new TextDecoder().decode(await extractFromZip(zip, 'manifest.json')));
     return {
       blob: new Blob([await extractFromZip(zip, 'stump.ply')], { type: 'model/ply' }),
@@ -558,15 +600,17 @@ const readJobArchive = async (archiveData, {
   const stumpCrownFile = mode === PIPELINE_MODES.stump
     ? ['crown.ply', 'cutback_crown.ply'].find(name => manifest.contents?.[name]) : null;
   const stumpCrown = stumpCrownFile ? await extractFromZip(archiveData, stumpCrownFile) : null;
-  // mode=stump from an ezai-pipeline with feature/stump-rebuild (2026-12-09, the 「支台齒 QC 測試」
-  // endpoint): what the browser needs to build the stump again for other options (即時調整,
-  // src/utils/function/stump-wasm/README.md). Only with crown.ply, and none when the stump was sunk.
+  // mode=stump (every production pipeline since 2026-12-10): what the browser needs to build the
+  // stump again for other options (即時調整, src/utils/function/stump-wasm/README.md). Only with
+  // crown.ply, and none when the stump was sunk.
   const stumpRebuild = manifest.contents?.['stump_rebuild.json']
     ? JSON.parse(decoder.decode(await extractFromZip(archiveData, 'stump_rebuild.json'))) : null;
   // The rotation the service put the scans through (p_canonical = R p_original): what the
   // PEEK lower part needs to know which way is occlusal, mesial and buccal.
   const alignment = manifest.contents?.['alignment.json']
     ? JSON.parse(decoder.decode(await extractFromZip(archiveData, 'alignment.json'))) : null;
+
+  const uploaded = {}; // rebuildStump's: where the dispatcher finds this archive
 
   return {
     // The service rotates the crown back into the frame the scans arrived in, so this
@@ -590,10 +634,10 @@ const readJobArchive = async (archiveData, {
     stumpCrown: stumpCrown ? new Blob([stumpCrown], { type: 'model/ply' }) : null,
     stumpCrownName: `crown_over_stump_FDI${fdi}.ply`,
     stumpRebuild,
-    // On a target flagged `stumpHeight` only: the stump built again there for other options. Carried
-    // by the job, so that no page needs an export an older copy of this file has not got.
-    rebuildStump: site.stumpHeight && stumpRebuild
-      ? options => rebuildStump({ site, archive: new Blob([archiveData], { type: 'application/zip' }), fdi, options }) : null,
+    // A cutback from a target flagged `stumpHeight` only: the stump built again there for other options.
+    // Carried by the job, so that no page needs an export an older copy of this file has not got.
+    rebuildStump: site.stumpHeight && stumpRebuild?.kind === 'cutback'
+      ? options => rebuildStump({ site, archive: new Blob([archiveData], { type: 'application/zip' }), uploaded, fdi, options }) : null,
     stump: manifest.stump ?? null,
     rotation: alignment?.rotation_matrix ?? null,
     jobId,
@@ -784,8 +828,8 @@ const appendGingivalDepth = (form, depth) => {
  * rounds the stump's axial line angles; 0 = the stump as before), null for the service's own (0.3
  * on an anterior, 0 elsewhere).
  *
- * A target flagged `stumpHeight` (ezai-pipeline feature/stump-height, 2026-12-22) also takes, with a
- * cutback, `stump.heightMm` / `noAbutment.stumpHeightMm`: the finished stump's height,
+ * A target flagged `stumpHeight` (every production one since 2026-12-23) also takes, with a cutback,
+ * `stump.heightMm` / `noAbutment.stumpHeightMm`: the finished stump's height,
  * the margin's mean height to its top along the insertion axis. The record says how it came out
  * (`final`) and how near the height asked (`height_asked`).
  */
