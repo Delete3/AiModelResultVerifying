@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Alert, Button, Checkbox, Tag, Tooltip } from 'antd';
 
 import OrthoScene, { useOrthoScene } from '../../utils/function/ortho/OrthoScene';
-import { METHOD_NAME, STEP_TITLE, fetchArchive } from '../../utils/function/ortho/orthoFlow';
+import { METHOD_NAME, STEP_TITLE } from '../../utils/function/ortho/orthoFlow';
 import { FDI_PALETTE, JAWS, JAW_NAME } from '../../utils/function/ortho/orthoScan';
 import { STL_KINDS, resultStlZip, stlKinds } from '../../utils/function/ortho/orthoStl';
 import { downloadBlob } from '../../utils/tool/useStores';
@@ -15,8 +15,6 @@ const ABO_ROWS = [
 ];
 const LEVEL = { error: { label: '錯誤', color: 'red' }, warning: { label: '警告', color: 'orange' }, info: { label: '提示', color: 'blue' } };
 const LEVELS = Object.keys(LEVEL);
-// ToothRoot's package README: a tooth whose crown is over ~1 mm from the scan is a failed one.
-const FIT_WARN_MM = 1;
 const ROOTS_NAME = { toothssm: 'tooth_ssm', toothroot: 'ToothRoot 長牙根' };
 const mb = n => `${n.toFixed(1)} MB`;
 
@@ -57,18 +55,12 @@ const Steps = ({ seg, roots, plan }) => {
 const JawTable = ({ jaw, seg, roots, plan, hidden }) => {
   const teeth = seg.teeth[jaw];
   const whole = new Map((roots?.teeth ?? []).filter(t => t.jaw === jaw).map(t => [t.fdi, t]));
-  const long = roots?.method === 'toothroot';
   const info = plan?.plan.jaws?.[jaw];
   const moves = new Map((info?.teeth ?? []).map(t => [t.fdi, t]));
-  const summary = seg.toothRoot?.summary[jaw];
   return <div className='toothseg-jaw'>
     <div className='toothseg-jaw-head'>
       <b>{JAW_NAME[jaw]}</b>
       <span>{teeth.length} 顆</span>
-      {summary && <Tooltip title='ToothRoot 自己估的擺正誤差；超過 1.3 mm 時編號可能整排錯位'>
-        <Tag color={summary.sigma_mm > 1.3 ? 'orange' : 'default'}>擺正誤差 {summary.sigma_mm.toFixed(2)} mm</Tag>
-      </Tooltip>}
-      {summary && <Tooltip title={`${summary.hypotheses} 種翻轉中，有幾種被模型認成${JAW_NAME[jaw]}`}><Tag>{summary.jaw_consistent_hypotheses}/{summary.hypotheses} 認成{JAW_NAME[jaw]}</Tag></Tooltip>}
       {seg.unnumbered[jaw] > 0 && <Tooltip title='不屬於任何一顆牙的碎塊（漂浮碎片，或看起來像牙但排不進牙位的），畫面上是黑色'><Tag>沒編號 {seg.unnumbered[jaw]} 面</Tag></Tooltip>}
       {info?.kept?.length > 0 && <Tooltip title='排牙模型不處理的牙，留在原位'><Tag>不排 {info.kept.join('、')}</Tag></Tooltip>}
       {info?.fixed?.length > 0 && <Tag color='orange'>固定 {info.fixed.join('、')}</Tag>}
@@ -78,9 +70,7 @@ const JawTable = ({ jaw, seg, roots, plan, hidden }) => {
         <th />
         <th>FDI</th>
         <th>牙冠 mm²</th>
-        {roots && (long ? <>
-          <th title='口掃牙冠到生成牙齒的距離（90% 的點在這之內）；超過 1 mm 代表生成失敗'>貼合 mm</th><th>長度 mm</th><th>封閉</th>
-        </> : <th>整顆牙</th>)}
+        {roots && <th>整顆牙</th>}
         {plan && <><th>旋轉 °</th><th>位移 mm</th></>}
       </tr></thead>
       <tbody>{teeth.map(({ fdi, area_mm2: area }) => {
@@ -95,11 +85,7 @@ const JawTable = ({ jaw, seg, roots, plan, hidden }) => {
             {move?.fixed && <Tag color='orange' className='ortho-mark'>固定</Tag>}
           </td>
           <td>{area.toFixed(0)}</td>
-          {roots && (long ? (tooth ? <>
-            <td className={tooth.fit > FIT_WARN_MM ? 'bad' : ''}>{tooth.fit?.toFixed(2) ?? '—'}</td>
-            <td>{tooth.length?.toFixed(1) ?? '—'}</td>
-            <td>{tooth.closed ? '✓' : <span className='bad'>✗</span>}</td>
-          </> : <td colSpan={3} className='bad'>沒有生成</td>) : <td>{tooth ? '✓' : <span className='bad'>✗</span>}</td>)}
+          {roots && <td>{tooth ? '✓' : <span className='bad'>✗</span>}</td>}
           {plan && <>
             <td className={move?.rot_deg > 20 ? 'bad' : ''}>{move ? move.rot_deg.toFixed(1) : '—'}</td>
             <td>{move ? move.trans_mm.toFixed(2) : '—'}</td>
@@ -140,8 +126,7 @@ const ResultSection = ({ scans, result, old, disabled, onFillFrame }) => {
     .sort((a, b) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level));
   const worst = issues.some(i => i.level === 'error') ? 'error' : issues.some(i => i.level !== 'info') ? 'warning' : 'info';
   const frame = plan?.plan.frame_check;
-  const chain = plan?.chain ?? roots?.chain ?? (roots ? null : seg.chain);
-  const toothRoot = roots?.toothRoot ?? seg.toothRoot;
+  const chain = plan?.chain ?? roots?.chain ?? seg.chain;
   const kinds = stlKinds(result);
 
   /** Make a download, saying it is being made, how big it came out, or why it did not. */
@@ -193,14 +178,12 @@ const ResultSection = ({ scans, result, old, disabled, onFillFrame }) => {
       {kinds.map(kind => stl(kind, [kind], STL_KINDS[kind].label))}
       {kinds.length > 1 && stl('all', kinds, '全部')}
     </div>
-    {(chain || toothRoot) && <div className='button-row ortho-downloads'>
+    {chain && <div className='button-row ortho-downloads'>
       <span>原始結果</span>
-      {chain && button('bundle', 'tooth_ssm 結果包', async () => ({ blob: new Blob([chain.buffer], { type: 'application/zip' }), name: `toothssm-v2-${chain.id}.zip` }),
+      {button('bundle', 'tooth_ssm 結果包', async () => ({ blob: new Blob([chain.buffer], { type: 'application/zip' }), name: `toothssm-v2-${chain.id}.zip` }),
         `API 給的 zip，原樣：${chain.bundle.names.length} 個檔`)}
       {plan && json('plan', 'plan.json', 'plan.json')}
-      {chain?.bundle.axes && json('axes', 'teeth/axes.json', '牙軸 axes.json')}
-      {toothRoot && button('toothroot', 'ToothRoot 結果', async () => ({ blob: await fetchArchive(toothRoot.id), name: `toothroot-${toothRoot.id}.zip` }),
-        'ToothRoot 給的 zip，原樣；主機只留 2 小時')}
+      {chain.bundle.axes && json('axes', 'teeth/axes.json', '牙軸 axes.json')}
     </div>}
     {note && <div className={`health-line${note.bad ? ' bad' : ''}`}>{note.text}</div>}
   </section>;

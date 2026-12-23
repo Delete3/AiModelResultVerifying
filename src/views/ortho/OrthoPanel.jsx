@@ -205,13 +205,6 @@ const OrthoPanel = ({ onOpenV1 }) => {
         scans, choice: full, todo: now.todo, have, signal: signal.current,
         on: {
           step: onStep,
-          swapped: next => {
-            // not changeScans: the job that found this out is still needed
-            setScans(next);
-            setHave(NOTHING);
-            setShown(null);
-            setNotice('ToothRoot 判斷上下顎放反了，已經把兩格對調，結果是照對調後的。');
-          },
           seg: made => {
             // what was made from this method's previous segmentation no longer has one
             setHave(h => ({
@@ -259,7 +252,7 @@ const OrthoPanel = ({ onOpenV1 }) => {
     <FlowSection choice={full} set={set} plan={runPlan} running={running} block={block} crownsOnly={crownsOnly}
       results={{ segment: have.segs[choice.segment], roots: have.roots, align: have.plan }}
       services={services} checking={checking} onCheck={() => check(true)} onRun={run} ready={ready ?? alignProblem}
-      onCancel={() => { signal.current.cancelled = true; }} known={known} frameText={frameText} onFrameText={setFrameText} oneJaw={loaded.length === 1} />
+      onCancel={() => { signal.current.cancelled = true; }} known={known} frameText={frameText} onFrameText={setFrameText} />
     {checked && services && !checking && <div className='ortho-services'>
       {Object.entries(services).map(([method, { ok, text }]) => <div key={method} className={`health-line ${ok ? 'good' : 'bad'}`}>
         <b>{METHOD_NAME[method]}</b> {ok ? '正常' : '不能用'}：{text}

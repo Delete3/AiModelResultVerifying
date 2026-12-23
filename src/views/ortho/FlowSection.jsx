@@ -1,23 +1,21 @@
 /* eslint-disable react/prop-types -- props are documented at each component; no prop-types dependency here */
 import { useEffect, useState } from 'react';
-import { Alert, Button, Progress, Radio, Select, Spin, Tooltip } from 'antd';
+import { Button, Progress, Radio, Select, Spin, Tooltip } from 'antd';
 
 import { HOSTS, METHOD_NAME, STEPS, STEP_TITLE } from '../../utils/function/ortho/orthoFlow';
 import AlignOptions from './AlignOptions';
 import { fmt } from './orthoText';
 
-// What each method is good for and how long it takes: two arches, the box's own seconds, 2026-12-22.
-// tooth_ssm on 95 is the faster version (medians of 8 cases: 25, 24 and 3 s), on 101 still the one
-// before it (分牙: 25 cases, median 47 s, p90 65; the others: the production log's medians).
+// What each method is good for and how long it takes: two arches, the box's own seconds, 2026-12-23.
 const METHODS = {
   segment: {
-    toothssm: { label: 'tooth_ssm（預設）', time: '約 25–50 秒', note: '會先把上下顎擺到咬合位置。最慢：嘉義約 25 秒，台中約 47 秒（十例有一例超過 65 秒）；另外兩種約 3 秒。' },
-    toothroot: { label: 'ToothRoot', time: '約 3 秒', note: '快，只裝在嘉義。唯一可以接「ToothRoot 長牙根」的分牙。' },
-    tsegnet: { label: 'TSegNet（AI 牙冠分離）', time: '約 3–4 秒', note: '快。只適合矯正用的完整口掃：修復病例（缺牙、牙冠、局部掃描）比 ToothRoot 差，要做的牙全部編對 46%，ToothRoot 56%。' },
+    toothssm: { label: 'tooth_ssm（預設）', time: '約 16–36 秒', note: '最慢，另外兩種約 2–4 秒。' },
+    toothroot: { label: 'ToothRoot', time: '約 4 秒', note: '快。修復病例（缺牙、牙冠、局部掃描）比 TSegNet 好：要做的牙全部編對 56%，TSegNet 46%。' },
+    tsegnet: { label: 'TSegNet（AI 牙冠分離）', time: '約 3 秒', note: '最快。適合矯正用的完整口掃。' },
   },
   roots: {
-    toothssm: { label: 'tooth_ssm 虛擬牙根（預設）', time: '約 25–80 秒', note: '牙冠下面接矯正用的短虛擬牙根，沿著牙軸。嘉義約 25 秒，台中約 80 秒。' },
-    toothroot: { label: 'ToothRoot 長牙根', time: '約 25–36 秒', note: 'AI 生成接近真實長度的牙根。只能接在 ToothRoot 的分牙後面。' },
+    toothssm: { label: 'tooth_ssm 虛擬牙根（預設）', time: '約 18–25 秒', note: '牙冠下面接矯正用的短虛擬牙根，沿著牙軸。' },
+    toothroot: { label: 'ToothRoot 長牙根', time: '約 13 秒', note: 'AI 生成接近真實長度的牙根，三種分牙都能接。測試中：口掃看不到牙根，長度和彎度是 AI 猜的。' },
     none: { label: '不做，直接用牙冠排牙', time: '', note: '省時間。排牙後不收縫、不推開重疊，ABO 沒有牙根平行（RA）。' },
   },
 };
@@ -63,7 +61,7 @@ const Step = ({ n, title, state, right, children }) => <div className={`ortho-st
  *   services                 checkServices' answer | null; ready: why a run cannot start, or null
  */
 const FlowSection = ({ choice, set, plan, results, running, block, crownsOnly, services, checking, onCheck, onRun, onCancel, ready,
-  known, frameText, onFrameText, oneJaw }) => {
+  known, frameText, onFrameText }) => {
   const [open, setOpen] = useState({});
   const busy = Boolean(running);
   const last = STEPS.indexOf(choice.until);
@@ -111,48 +109,28 @@ const FlowSection = ({ choice, set, plan, results, running, block, crownsOnly, s
       <span className='ortho-label'>主機</span>
       <Select size='small' value={choice.host} disabled={busy} popupMatchSelectWidth={false} onChange={host => set({ host })}
         options={Object.entries(HOSTS).map(([value, label]) => ({ value, label }))} />
-      {choice.host === '101' && [choice.segment, choice.roots].includes('toothroot') && <span className='ortho-label'>ToothRoot 只裝在嘉義，仍在嘉義做</span>}
     </div>
 
     <Step n={1} title='分牙' state={stateOf('segment')} right={rightOf('segment', METHODS.segment[choice.segment].time)}>
       <div className='ortho-method'>
         <Select size='small' aria-label='分牙方法' value={choice.segment} disabled={busy} options={methodOptions('segment')} onChange={segment => set({ segment })} />
-        {choice.segment === 'toothroot' && !oneJaw && <More open={open.segment} onToggle={() => toggle('segment')} />}
       </div>
       <div className='ortho-note'>{METHODS.segment[choice.segment].note}</div>
-      {open.segment && choice.segment === 'toothroot' && !oneJaw && <div className='field-row'>
-        <label title='模型看兩種擺法各有幾種翻轉被判成正確的顎。發現放反時，畫面上的兩格也會對調並告訴你'>
-          上下顎放反時
-          <Select size='small' value={choice.swap} disabled={busy} onChange={swap => set({ swap })}
-            options={options([['auto', '自動對調（預設）'], ['no', '照我放的']])} />
-        </label>
-      </div>}
     </Step>
 
     <Step n={2} title='生成牙根' state={stateOf('roots')} right={rightOf('roots', METHODS.roots[choice.roots].time)}>
       <div className='ortho-method'>
         <Select size='small' aria-label='牙根方法' value={choice.roots} disabled={busy} options={methodOptions('roots').filter(o => o.value !== 'none' || choice.until === 'align')}
           onChange={roots => set({ roots })} />
-        {choice.roots !== 'none' && <More open={open.roots} onToggle={() => toggle('roots')} />}
+        {choice.roots === 'toothssm' && <More open={open.roots} onToggle={() => toggle('roots')} />}
       </div>
-      {block?.kind === 'roots-need-toothroot' ? <Alert type='warning' showIcon className='ortho-block' message={<>
-        <div>{block.text}</div>
-        <div className='button-row'>
-          <Button size='small' type='primary' onClick={() => set({ segment: 'toothroot' })}>分牙改用 ToothRoot</Button>
-          <Button size='small' onClick={() => set({ roots: 'toothssm' })}>牙根改用 tooth_ssm</Button>
-        </div>
-      </>} /> : <div className='ortho-note'>{METHODS.roots[choice.roots].note}</div>}
-      {block && !block.kind && <div className='health-line bad'>{block.text}</div>}
-      {oneJaw && choice.roots === 'toothroot' && !block && <div className='health-line bad'>只有一顎時，ToothRoot 判斷不了牙根朝哪邊，可能整排朝錯，做完請看一下。</div>}
+      <div className='ortho-note'>{METHODS.roots[choice.roots].note}</div>
+      {block && <div className='health-line bad'>{block.text}</div>}
       {open.roots && choice.roots === 'toothssm' && <div className='field-row'>
         <label>牙冠<Select size='small' value={choice.crown} disabled={busy} options={options(CROWN)} onChange={crown => set({ crown })} /></label>
         <label>牙根形狀<Select size='small' value={choice.root} disabled={busy} options={options(ROOT)} onChange={root => set({ root })} /></label>
         <label>解析度<Select size='small' value={choice.res} disabled={busy} options={options(RES)} onChange={res => set({ res })} /></label>
         <label>牙根計算<Select size='small' value={choice.fast_roots} disabled={busy} options={options(FAST)} onChange={value => set({ fast_roots: value })} /></label>
-      </div>}
-      {open.roots && choice.roots === 'toothroot' && <div className='field-row'>
-        <label>解析度<Select size='small' value={choice.longRes} disabled={busy} onChange={longRes => set({ longRes })}
-          options={options([[128, '128（約 25 秒，預設）'], [160, '160（約 26 秒）'], [192, '192（約 36 秒）']])} /></label>
       </div>}
     </Step>
 

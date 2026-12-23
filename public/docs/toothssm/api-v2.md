@@ -1,6 +1,6 @@
 # AI排牙 API v2 串接說明
 
-文件版本：2026-12-23（**測試站**的失敗訊息改成固定的錯誤碼加中文說明，收縫出錯不再讓整筆失敗，見〈錯誤〉；正式站還沒換）。之前：2026-12-22（**請保管 `job_id`**，回報問題時要靠它，見〈保管 `job_id`〉；每筆單會另存一份，只用來查問題）；2026-12-16（試接版；牙軸改從牙冠算，**只做分牙就有**，虛擬牙根也沿這個牙軸長，見〈牙軸 teeth/axes.json〉；生成可以只重做手調過的牙，見〈只重做手調過的牙（`regenerate`）〉；排牙預設推開重疊的鄰牙 `push_overlaps`；可以只送一顎的口掃，見〈只有一顎的口掃〉）。v2 現在在 AI 分派器的**測試站**；正式站換成 v2 的時間另行通知。舊版 v1（嘉義的 `/toothssm/v1/...`，見「API v1 串接文件」；台中的 v1 在 2026-11-17 停止）照常可用，換成 v2 之後保留到約 2026-11-24。每次 API 更新的內容，見同一處的「更新內容」。
+文件版本：2026-12-23（可以選分牙的方法 `seg: tsegnet`、`toothroot`，正式站和測試站都有，見〈分牙和牙根的方法〉；**測試站**的失敗訊息改成固定的錯誤碼加中文說明，收縫出錯不再讓整筆失敗，見〈錯誤〉；正式站還沒換）。之前：2026-12-22（**請保管 `job_id`**，回報問題時要靠它，見〈保管 `job_id`〉；每筆單會另存一份，只用來查問題）；2026-12-16（試接版；牙軸改從牙冠算，**只做分牙就有**，虛擬牙根也沿這個牙軸長，見〈牙軸 teeth/axes.json〉；生成可以只重做手調過的牙，見〈只重做手調過的牙（`regenerate`）〉；排牙預設推開重疊的鄰牙 `push_overlaps`；可以只送一顎的口掃，見〈只有一顎的口掃〉）。v2 現在在 AI 分派器的**測試站**；正式站換成 v2 的時間另行通知。舊版 v1（嘉義的 `/toothssm/v1/...`，見「API v1 串接文件」；台中的 v1 在 2026-11-17 停止）照常可用，換成 v2 之後保留到約 2026-11-24。每次 API 更新的內容，見同一處的「更新內容」。
 
 v2 把 AI排牙拆成三個步驟，可以任意組合：
 
@@ -207,10 +207,10 @@ v2 把 AI排牙拆成三個步驟，可以任意組合：
 | 名稱 | 步驟 | 可選值 | 預設 | 說明 |
 |---|---|---|---|---|
 | `steps` | — | `segment`、`generate`、`align` 的非空子集 | （必填） | 照 a → b → c 的順序跑 |
-| `seg` | segment | `ssm`、`toothroot` | `ssm` | 誰分牙；`toothroot` 是另一個分牙服務，適合減面過的口掃（v2 還沒驗證，先不要用） |
+| `seg` | segment | `ssm`、`tsegnet`、`toothroot` | `ssm` | 用哪個方法分牙，見〈分牙和牙根的方法〉 |
 | `res` | generate | `128`、`160`、`192` | `128` | 生成整顆牙的解析度 |
 | `crown` | generate | `fit`、`exact`、`zhu` | `fit` | 整顆牙的牙冠：`fit` 生成後貼合口掃；`exact` 保留口掃的牙冠頂點；`zhu` 照生成 |
-| `root` | generate | `virtual`、`generated`、`none` | `virtual` | 牙冠下面接什麼：`virtual` 沿牙軸的短虛擬牙根；`generated` AI 生成的牙根；`none` 只給開口的牙冠，接你自己的牙根（**不能排牙**） |
+| `root` | generate | `virtual`、`generated`、`none`、`toothroot` | `virtual` | 牙冠下面接什麼：`virtual` 沿牙軸的短虛擬牙根；`generated` AI 生成的牙根；`none` 只給開口的牙冠，接你自己的牙根（**不能排牙**）；`toothroot` ToothRoot 的長牙根（**目前只在測試站**，見〈分牙和牙根的方法〉） |
 | `root_fix` | generate | `true`、`false` | `true` | 牙根方向修正 |
 | `fast_roots` | generate | `true`、`false` | `true` | 牙根步驟的加速 |
 | `regenerate` | generate | `all`、`changed`、FDI 牙位（11–48）的 list | `all` | 只重做部分牙：`changed`＝labels 和 `bundle` 裡的不同的牙；list＝這幾顆；其他牙沿用 `bundle` 裡的整顆牙。見〈只重做手調過的牙（`regenerate`）〉 |
@@ -221,6 +221,25 @@ v2 把 AI排牙拆成三個步驟，可以任意組合：
 | `occlusal_forward` | align | 三個數字的 list `[x, y, z]` | 不給 | 兩顎的「前」：往門牙的方向，同上的座標系 |
 | `arranged` | align | `true`、`false` | `false` | 也回傳排好的網格（`arranged/<顎>/<FDI>.*`）。它們就是矩陣套在牙上，多半不需要 |
 | `mesh_format` | — | `tri`、`ply`、`stl` | `tri` | 這筆 job 寫出的網格格式（整顆牙、排好的網格）；你送來的檔案照原樣回傳 |
+
+### 分牙和牙根的方法
+
+三種分牙都能接後面的生成和排牙；標記的格式、結果包都一樣。不送 `seg`、`root` 就是原來的做法。
+
+| `seg` | 做法 | 分牙時間（嘉義／台中，兩顎） |
+|---|---|---|
+| `ssm`（預設） | tooth_ssm 自己的分牙 | 約 15–19 秒／20–37 秒 |
+| `tsegnet` | 公司的 AI 牙冠分離；結果和 `mode: segment` 相同 | 約 2–3 秒 |
+| `toothroot` | ToothRoot 的分牙 | 約 2–4 秒 |
+
+- 三步一次做完（2026-12-23，正式站、嘉義，3 個去識別化案例）：`tsegnet` 全程 22–29 秒，`ssm` 在同一台約 35–43 秒。剛開機的雲端主機第一次用 `tsegnet`、`toothroot` 時，分牙要 20–30 秒。
+- `tsegnet`、`toothroot` 直接標你送來的檔案，不會刪碎片，也不會對調上下顎：AI 認為放錯時 `issues` 有 `input.jaw_mismatch`，照你說的上下顎做。編號接近兩種可能時有 `seg.number_unsure`，請給人看。
+- 同一份口掃在同一台主機上每次相同；換一台主機，牙號相同，牙齒邊界約 0.1–3% 的面可能不同。
+- `root: toothroot`（**目前只在測試站**；正式站回 422 `not available on this site yet`）：牙冠和牙根整顆由 ToothRoot 做，每顆約 3 萬面、封閉，長度約 20 mm（`virtual` 約 12 mm），兩顎約 9–15 秒。三種分牙和你改過的 `labels` 都能接。
+  - 不能和 `res`、`crown`、`root_fix`、`fast_roots`、`regenerate` 一起送（422 `conflicting_params`）。
+  - 長不出來的牙不在結果包裡，`issues` 有 `gen.failed` 說明原因；其他牙照常排。
+  - 長牙根是 AI 猜的，口掃看不到牙根：不能當作真正的牙根位置。
+- 想先檢查分牙再往下做：先送 `["segment"]`，看過或改過 `labels` 後，用那個結果包（`bundle`）加上改過的 `labels` 送 `["generate", "align"]`。結果和一次送完相同。
 
 ## 結果包（zip）
 

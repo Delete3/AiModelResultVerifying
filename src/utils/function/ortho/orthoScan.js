@@ -3,16 +3,13 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 
 import { loadGeometry } from '../../loader/loadGeometry';
 import { getFileExtension } from '../../tool/StringProcessing';
-import { crc32 } from '../../tool/StlZip';
 import { gzipBlob } from '../DispatcherApi';
 
 // The AI分牙・排牙 tab's scans and per-face labels (2026-12-22).
 //
-// Every segmentation method answers in its own way (tooth_ssm and TSegNet one label per face, ToothRoot
-// one FDI per vertex of its own copy of the scan), and the next step may be another method's. So a scan
-// is read once, here, into one mesh, and that mesh -- the same faces in the same order -- is what every
-// service is sent, as Inteware's .tri gzipped. A label per face of that mesh is then the one form all
-// results take: 0 gum, 11-48 an FDI number, 254 no part of the arch (tooth_ssm's own convention).
+// A scan is read once, here, into one mesh, and that mesh -- the same faces in the same order -- is what
+// the service is sent, as Inteware's .tri gzipped. Every method's labels are one per face of that mesh:
+// 0 gum, 11-48 an FDI number, 254 no part of the arch.
 
 const ORTHO_SCAN_FORMATS = ['stl', 'ply', 'obj', 'tri'];
 const GUM = 0;
@@ -210,112 +207,6 @@ const crownsOf = (scans, seg) => JAWS.flatMap(jaw => {
   }));
 });
 
-/**
- * The way a jaw's crowns open, as a unit vector: the sum of its tooth faces' normals. The side walls
- * of a crown cancel out, so what is left points out of the biting surface.
- */
-const crownsFace = ({ position, index }, labels) => {
-  const n = [0, 0, 0];
-  for (let f = 0; f < labels.length; f++) {
-    if (!isTooth(labels[f])) continue;
-    const [a, b, c] = [3 * index[3 * f], 3 * index[3 * f + 1], 3 * index[3 * f + 2]];
-    const ux = position[b] - position[a], uy = position[b + 1] - position[a + 1], uz = position[b + 2] - position[a + 2];
-    const wx = position[c] - position[a], wy = position[c + 1] - position[a + 1], wz = position[c + 2] - position[a + 2];
-    n[0] += uy * wz - uz * wy;
-    n[1] += uz * wx - ux * wz;
-    n[2] += ux * wy - uy * wx;
-  }
-  const length = Math.hypot(...n) || 1;
-  return n.map(x => x / length);
-};
-
-/** Whether two segmented jaws bite on each other: their crowns open towards opposite sides. */
-const inBite = (scans, labels) => {
-  const [u, l] = JAWS.map(jaw => crownsFace(scans[jaw].mesh, labels[jaw]));
-  return u[0] * l[0] + u[1] * l[1] + u[2] * l[2] < 0;
-};
-
-/**
- * Labels per face from an FDI per vertex of another copy of the same scan (ToothRoot's seg.ply, whose
- * vertices are the scan's own): each corner is looked up by its place, a face belongs to a tooth when
- * two of its corners do, and a tooth is its largest connected piece -- ToothRoot's own rule for the
- * crowns it cuts out. Loose pieces, and numbers it did not list as teeth, are 254. Resolves { labels,
- * missing: corners with no vertex there }.
- */
-const labelsFromVertices = (mesh, source, vertexFdi, listed) => {
-  const key = (p, i) => `${Math.round(p[i] * 1000)},${Math.round(p[i + 1] * 1000)},${Math.round(p[i + 2] * 1000)}`;
-  const byPlace = new Map();
-  for (let v = 0; v < vertexFdi.length; v++) byPlace.set(key(source, 3 * v), vertexFdi[v]);
-  const vertices = mesh.position.length / 3;
-  const own = new Int16Array(vertices);
-  let missing = 0;
-  for (let v = 0; v < vertices; v++) {
-    const fdi = byPlace.get(key(mesh.position, 3 * v));
-    if (fdi === undefined) missing += 1;
-    own[v] = fdi ?? 0;
-  }
-  const { index } = mesh;
-  const faces = index.length / 3;
-  const labels = new Uint8Array(faces);
-  const teeth = new Set(listed);
-  for (let f = 0; f < faces; f++) {
-    const [a, b, c] = [own[index[3 * f]], own[index[3 * f + 1]], own[index[3 * f + 2]]];
-    const label = a === b || a === c ? a : b === c ? b : 0;
-    labels[f] = label === 0 ? GUM : teeth.has(label) ? label : UNNUMBERED;
-  }
-  // each tooth's faces joined through the corners they share
-  const parent = new Int32Array(vertices);
-  const root = v => {
-    while (parent[v] !== v) {
-      parent[v] = parent[parent[v]];
-      v = parent[v];
-    }
-    return v;
-  };
-  for (const fdi of teeth) {
-    for (let v = 0; v < vertices; v++) parent[v] = v;
-    const mine = [];
-    for (let f = 0; f < faces; f++) {
-      if (labels[f] !== fdi) continue;
-      mine.push(f);
-      const r = root(index[3 * f]);
-      parent[root(index[3 * f + 1])] = r;
-      parent[root(index[3 * f + 2])] = r;
-    }
-    const sizes = new Map();
-    for (const f of mine) sizes.set(root(index[3 * f]), (sizes.get(root(index[3 * f])) ?? 0) + 1);
-    let largest = -1;
-    for (const [r, n] of sizes) if (largest < 0 || n > sizes.get(largest)) largest = r;
-    for (const f of mine) if (root(index[3 * f]) !== largest) labels[f] = UNNUMBERED;
-  }
-  return { labels, missing };
-};
-
-/**
- * Labels as tooth_ssm's TRIMP v1 (ssm_project deploy/trimp.py): 32 bytes of header, then one byte per
- * face, deflated. The header carries a fingerprint of the scan (the corners' SHA-256), by which the
- * service refuses labels that are not this scan's.
- */
-const encodeTrimp = async ({ position, index }, labels, jaw) => {
-  if (!globalThis.crypto?.subtle) throw new Error('這個網址不是 https，瀏覽器不能算標記檔的指紋。請用 https 的網址開');
-  const corners = new Float32Array(3 * index.length);
-  for (let c = 0; c < index.length; c++) {
-    // + 0: the format counts -0 as 0
-    for (let k = 0; k < 3; k++) corners[3 * c + k] = position[3 * index[c] + k] + 0;
-  }
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', corners));
-  const payload = new Uint8Array(await new Response(new Blob([labels]).stream()
-    .pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
-  const head = new Uint8Array(32);
-  const view = new DataView(head.buffer);
-  head.set([0x54, 0x52, 0x4d, 0x50, 1, 0, jaw === 'upper' ? 1 : 2, 1]);
-  view.setUint32(8, labels.length, true);
-  head.set(digest.subarray(0, 8), 12);
-  view.setUint32(20, payload.length, true);
-  view.setUint32(24, crc32(labels), true);
-  return new Blob([head, payload]);
-};
-
 export {
   FDI_PALETTE,
   GUM,
@@ -324,15 +215,10 @@ export {
   ORTHO_SCAN_FORMATS,
   UNNUMBERED,
   crownsOf,
-  encodeTrimp,
   geometryOf,
-  inBite,
   isTooth,
-  labelsFromVertices,
   makeScan,
   packScan,
   readScan,
   teethOfLabels,
-  triBlob,
-  weld,
 };
