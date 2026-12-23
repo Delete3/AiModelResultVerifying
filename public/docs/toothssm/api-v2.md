@@ -1,6 +1,6 @@
 # AI排牙 API v2 串接說明
 
-文件版本：2026-12-22（**請保管 `job_id`**，回報問題時要靠它，見〈保管 `job_id`〉；每筆單會另存一份，只用來查問題）。之前：2026-12-16（試接版；牙軸改從牙冠算，**只做分牙就有**，虛擬牙根也沿這個牙軸長，見〈牙軸 teeth/axes.json〉；生成可以只重做手調過的牙，見〈只重做手調過的牙（`regenerate`）〉；排牙預設推開重疊的鄰牙 `push_overlaps`；可以只送一顎的口掃，見〈只有一顎的口掃〉）。v2 現在在 AI 分派器的**測試站**；正式站換成 v2 的時間另行通知。舊版 v1（嘉義的 `/toothssm/v1/...`，見「API v1 串接文件」；台中的 v1 在 2026-11-17 停止）照常可用，換成 v2 之後保留到約 2026-11-24。每次 API 更新的內容，見同一處的「更新內容」。
+文件版本：2026-12-23（**測試站**的失敗訊息改成固定的錯誤碼加中文說明，收縫出錯不再讓整筆失敗，見〈錯誤〉；正式站還沒換）。之前：2026-12-22（**請保管 `job_id`**，回報問題時要靠它，見〈保管 `job_id`〉；每筆單會另存一份，只用來查問題）；2026-12-16（試接版；牙軸改從牙冠算，**只做分牙就有**，虛擬牙根也沿這個牙軸長，見〈牙軸 teeth/axes.json〉；生成可以只重做手調過的牙，見〈只重做手調過的牙（`regenerate`）〉；排牙預設推開重疊的鄰牙 `push_overlaps`；可以只送一顎的口掃，見〈只有一顎的口掃〉）。v2 現在在 AI 分派器的**測試站**；正式站換成 v2 的時間另行通知。舊版 v1（嘉義的 `/toothssm/v1/...`，見「API v1 串接文件」；台中的 v1 在 2026-11-17 停止）照常可用，換成 v2 之後保留到約 2026-11-24。每次 API 更新的內容，見同一處的「更新內容」。
 
 v2 把 AI排牙拆成三個步驟，可以任意組合：
 
@@ -164,7 +164,7 @@ v2 把 AI排牙拆成三個步驟，可以任意組合：
 - `occlusal_forward`：病人的前方，往門牙。
 - 兩個要一起給，只給一個會被拒絕（`conflicting_params`）。
 - 服務會拿你給的方向和牙冠算出的比：
-  - `occlusal_up` 或 `occlusal_forward` 差超過 90°（多半是方向給反了）：不排，job 失敗（`input_rejected`，`message` 裡有 `align refused` 和差幾度）。
+  - `occlusal_up` 或 `occlusal_forward` 差超過 90°（多半是方向給反了）：不排，job 失敗（`input_rejected`，`message` 開頭是 `frame_refused`，後面說哪裡反了，差幾度在括號裡；正式站目前是 `step_failed`，裡面有 `align refused`）。
   - 差超過 15°：照你給的排，`issues` 加一筆 `align.frame_differs`（warning）寫差幾度。
   - 只送一顎的封閉牙冠時，服務算不出方向，不比。
 - `plan.json` 的 `frame_check`：`source` 是 `computed`（服務算的）或 `caller`（你給的）、`method` 寫怎麼算的、`up` 和 `forward` 是實際用的方向（同上的座標系）；你有給時，`vs_computed.deg` 是和牙冠算的差幾度。
@@ -279,6 +279,7 @@ internal/<顎>.tri         只在服務移動過那一顎時才有，見下
 - `gaps_over_0.05mm`：列入要收的牙對中，縫隙超過 0.05 mm 的對數。`model` 是排牙模型排完，`after` 是收縫後。
 - `contacts`：每對相鄰牙的鄰接值，mm，正的是縫隙、負的是重疊。`before` 排牙前、`model` 排牙模型排完、`after` 收縫後。`closed` 是這對有沒有列入要收的牙對，**不代表一定收起來了**，請看 `after`。
 - 目前的限制：排牙模型拉開超過約 1.5 mm 的縫收不起來，`after` 會維持原樣。遇到時請告訴我們。
+- 某顆整牙不完整（牙齦線以上幾乎沒有東西）時，收縫不算它，`skipped` 列出牙號（沒有這種牙就沒有這個欄位）。程式出錯時 `applied` 是 `false`、`why` 以 `failed:` 開頭，牙齒在排牙模型排的位置。（2026-12-23 起，測試站）
 
 #### 推開重疊 `push_overlaps`
 
@@ -337,7 +338,7 @@ internal/<顎>.tri         只在服務移動過那一顎時才有，見下
 | `error` | 失敗時：`code`、`message` |
 
 - `summary.labels` 的大小看口掃的面順序：面依空間排好的口掃一顎約 8 KB，面順序亂的一顎 50–110 KB。
-- `issues` 是分牙、生成、排牙的問題清單，格式同 v1（見 v1 文件〈問題回報〉）。排牙的有 `align.one_jaw`（只有一顎，info）、`align.frame_differs`（給的座標系和牙冠算的差超過 15°，warning）。有問題 job 也不會停。
+- `issues` 是分牙、生成、排牙的問題清單，格式同 v1（見 v1 文件〈問題回報〉）。排牙的有 `align.one_jaw`（只有一顎，info）、`align.frame_differs`（給的座標系和牙冠算的差超過 15°，warning）、`align.tooth_not_measured` 和 `align.gaps_failed`（收縫的問題，warning，見〈錯誤〉最後）。有問題 job 也不會停。
 
 ## 錯誤
 
@@ -358,7 +359,20 @@ job 失敗（`status` 是 `failed`）：
 | `host_failed` | 主機出錯，已自動換一台重做一次，還是失敗 | 稍後再送 |
 | `deadline_exceeded` | 超過建 job 時給的 `deadline_s` | — |
 
-服務的錯誤碼（出現在 `input_rejected` 的 `message`）：`unknown_input`（沒有這個輸入名稱）、`missing_input`（缺哪些輸入；一顎的口掃配另一顎的 labels 也是）、`input_not_used`、`duplicate_input`（`crowns` 和口掃、labels、`bundle` 一起送）、`param_not_used`、`conflicting_params`（例如 `root=none` 又要排牙、`occlusal_up` 和 `occlusal_forward` 只給一個、`regenerate` 和 `segment` 一起送）、`invalid_params`（例如 `occlusal_up` 和 `occlusal_forward` 差不到 45°）、`invalid_input`（檔案讀不了，或標記和口掃對不上）、`step_failed`（某一步算失敗，例如分不出牙；給的座標系方向相反時是 `align refused`）。
+服務的錯誤碼（出現在 `input_rejected` 的 `message`）：`unknown_input`（沒有這個輸入名稱）、`missing_input`（缺哪些輸入；一顎的口掃配另一顎的 labels 也是）、`input_not_used`、`duplicate_input`（`crowns` 和口掃、labels、`bundle` 一起送）、`param_not_used`、`conflicting_params`（例如 `root=none` 又要排牙、`occlusal_up` 和 `occlusal_forward` 只給一個、`regenerate` 和 `segment` 一起送）、`invalid_params`（例如 `occlusal_up` 和 `occlusal_forward` 差不到 45°）、`invalid_input`（檔案讀不了，或標記和口掃對不上），以及某一步算失敗時的這幾個：
+
+**下面的表 2026-12-23 起在測試站，正式站還沒換**：正式站目前這些情況一律是 `step_failed`，說明是英文（例如 `align refused: …`、`73_align.py exited with 1`），收縫出錯時整筆失敗。兩邊都要能處理。
+
+| 服務的錯誤碼 | 意思 | 怎麼辦 |
+|---|---|---|
+| `no_teeth` | 某一顎的口掃分不出牙齒，或那一顎沒有牙冠可以排 | 確認上下顎的檔案沒有送錯、口掃是完整的 |
+| `too_few_teeth` | 排牙要靠下顎（只送一顎時就是那一顎）定方向，至少要 4 顆牙；訊息會寫分到哪幾顆 | 檢查口掃，或改分牙後從 `generate` 再送 |
+| `frame_refused` | 定不出咬合面、前後或左右：缺前牙或後牙、牙號左右相反、`occlusal_up`／`occlusal_forward` 指反、封閉的牙冠沒有咬合 | 照訊息改 |
+| `align_failed`、`step_failed` | 排牙（或其他步驟）的程式出錯 | 先看訊息最後的「先前的檢查」：多半是某顆牙分錯，改好再送；看不出來就把單號給我們 |
+
+`message` 的樣子：`too_few_teeth: 下顎只分到 3 顆牙（36、37、46），至少要 4 顆才能排牙。請檢查下顎的口掃，或修正分牙後再送（align refused: …） (step align)`。前面的步驟檢查出問題時，後面會接「。先前的檢查：下顎 46 寬約 1.6 倍，像兩顆牙被分成同一顆」。括號裡的英文是給我們查原因用的，不要拿來判斷；要用程式分類請看開頭的錯誤碼，沒看過的錯誤碼當成 `step_failed`。
+
+收縫（`close_gaps`）出問題不會讓 job 失敗：job 照樣 `succeeded`，`issues` 會有 `align.tooth_not_measured`（某顆整牙不完整，收縫時沒算它；`plan.json` 的 `close_gaps.skipped` 有牙號）或 `align.gaps_failed`（這次沒有收縫，牙齒在排牙模型排的位置）。
 
 ## 時間
 
