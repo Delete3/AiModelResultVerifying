@@ -189,7 +189,7 @@ const AbutmentSection = ({
 
     <div className='peek-group-title'>穿齦段（EZCAD 的 tissue）</div>
     {slider('radial_mm', '整體外擴（+）／內縮（−）', { '-1': '−1', 0: '0', 3: '+3' })}
-    <p className='panel-note'>只動 margin 下方（支台齒的 margin 上方是肩台，沒有外壁可以順接）。</p>
+    <p className='panel-note'>只動 margin 下方（支台齒的 margin 上方是肩台，沒有外壁可以順接）。內縮時從支台齒的邊起是一條往內彎的順弧；哪一側再縮會比介面細，那一側就停在那裡。</p>
     {slider('bone_avoid_mm', 'Bone avoidance（介面上方直上）', { 0: '0', 2: '2' })}
     <p className='panel-note'>
       新版放樣：0＝穿齦段以自己的斜度直接接到介面邊緣，不轉彎去順接介面（介面上方不會凹一圈，接合處有轉角）；
@@ -234,6 +234,7 @@ const AbutmentSection = ({
           : '未偵測到'}
         {' · '}縫合處直徑 {fmt(record.stitched_rim_mm)} mm
         {record.smooth && ` · 支台齒的邊離 margin 最多 ${fmt(record.smooth.margin_off_mm)} mm（抹平移動 ${fmt(record.smooth.j_move_mm, 3)} mm）`}
+        {record.smooth?.inward_least_mm != null && ` · 內縮最少的一側只縮 ${fmt(Math.abs(record.smooth.inward_least_mm))} mm（再縮會比介面細）`}
       </div>
       <div className='button-row'>
         <Button size='small' onClick={() => saveStl(state.solid, `custom_abutment_${fileBase}.stl`)}>下載客製化支台齒（STL）</Button>
