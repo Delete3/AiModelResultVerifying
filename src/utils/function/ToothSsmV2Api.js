@@ -79,22 +79,29 @@ const describeV2Error = error => {
 
 /**
  * A job's status in one shape, whichever way it went: { id, state (queued | running | succeeded |
- * failed | cancelled), step, waitingFor, progress {done, total} | null, summary, bundleBytes,
+ * failed | cancelled), step, waitingFor (the card's other work), progress {done, total} | null, summary, bundleBytes,
  * where, attempts, timings, error (one line) | null, errorCode, logTail, warnings }.
  */
+const JAW = { upper: '上顎 ', lower: '下顎 ' };
+/** What the checks of the steps before a failure had found, in the dispatcher's words (its worker adds the same). */
+const earlierFindings = summary => {
+  const lines = (summary?.issues ?? []).filter(i => ['error', 'warning'].includes(i.level)).map(i => `${JAW[i.jaw] ?? ''}${i.message}`);
+  return lines.length ? `。先前的檢查：${lines.join('；')}` : '';
+};
+
 const fromBox = (s, where) => ({
   id: s.job_id,
   state: s.state,
   combination: s.combination,
   step: s.step,
-  waitingFor: s.waiting_for ? 'v1' : null,
+  waitingFor: Boolean(s.waiting_for),
   queuePosition: s.queue_position,
   progress: s.progress?.teeth_total ? { done: s.progress.teeth_done ?? 0, total: s.progress.teeth_total } : null,
   summary: s.summary,
   bundleBytes: s.bundle_bytes,
   bundleSha256: s.bundle_sha256,
   where,
-  error: s.error ? `${s.error.code}${s.error.step ? `（${STEP_NAME[s.error.step] ?? s.error.step}）` : ''}：${s.error.detail}` : null,
+  error: s.error ? `${s.error.code}${s.error.step ? `（${STEP_NAME[s.error.step] ?? s.error.step}）` : ''}：${s.error.detail}${earlierFindings(s.summary)}` : null,
   errorCode: s.error?.code,
   logTail: s.error?.log_tail,
   warnings: [],
@@ -106,7 +113,7 @@ const fromDispatcher = v => {
     id: v.id,
     state: v.status === 'running' && !p.step ? 'starting' : v.status,
     step: p.step,
-    waitingFor: p.waiting_for ? 'v1' : null,
+    waitingFor: Boolean(p.waiting_for),
     elapsed: p.step_elapsed_s,
     progress: p.teeth_total ? { done: p.teeth_done ?? 0, total: p.teeth_total } : null,
     predicted: v.predicted_finish_s,
@@ -133,7 +140,7 @@ const getV2Health = async target => {
     const gpu = h.gpu?.name ? `${h.gpu.name}（已用 ${(h.gpu.memory_used_mb / 1024).toFixed(1)} / ${(h.gpu.memory_total_mb / 1024).toFixed(1)} GB）` : 'GPU 無法使用';
     return {
       ok: h.status === 'ok',
-      text: `${V2_TARGETS[target].label} · ${h.api} ${h.version} · ${h.status} · ${gpu} · v2 佇列 ${h.queue}／${h.queue_max} · 同卡 v1 佇列 ${h.v1_queue ?? 0}`,
+      text: `${V2_TARGETS[target].label} · ${h.api} ${h.version} · ${h.status} · ${gpu} · 佇列 ${h.queue}／${h.queue_max}`,
     };
   } catch (error) {
     if (error.response?.status === 503 && error.response.data?.status) {
@@ -278,7 +285,7 @@ const readZip = (buffer, label = '結果包') => {
   return { names: [...members.keys()], read };
 };
 
-/** TRIMP v1 (public/docs/toothssm/api.md): one byte per face. Returns the labels as a Uint8Array. */
+/** TRIMP v1 (public/docs/toothssm/api-v2.md): one byte per face. Returns the labels as a Uint8Array. */
 const decodeTrimp = async data => {
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   if (String.fromCharCode(...data.subarray(0, 4)) !== 'TRMP') throw new Error('標記檔不是 TRIMP');

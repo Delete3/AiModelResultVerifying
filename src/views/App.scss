@@ -1109,20 +1109,6 @@ $muted: #6b7280;
   padding-bottom: 8px;
 }
 
-.ortho-v1-bar {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  padding-bottom: 8px;
-  background: #fff;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding-top: 10px;
-  font-size: 12px;
-  color: $muted;
-}
-
 // --- eztest's pages: the viewer and the Fussen workbench (Root.jsx) --------------------------
 
 .app-page {

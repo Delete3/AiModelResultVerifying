@@ -11,27 +11,24 @@ import MarginEditor from '../utils/function/margin-editor/MarginEditor';
 import OrthoScene from '../utils/function/ortho/OrthoScene';
 import PreviewScene from '../utils/function/PreviewScene';
 import ScanBodyScene from '../utils/function/ScanBodyScene';
-import ToothAlignScene from '../utils/function/ToothAlignScene';
 import { useCaseScene } from '../utils/tool/useStores';
 import DesignPanel from './design/DesignPanel';
 import DirectFlowToothPanel from './advanced/DirectFlowToothPanel';
 import LegacyTools from './legacy/LegacyTools';
 import OrthoOverlay from './ortho/OrthoOverlay';
-import OrthoTab from './ortho/OrthoTab';
+import OrthoPanel from './ortho/OrthoPanel';
 import PreviewOverlay from './preview/PreviewOverlay';
 import PreviewPanel from './preview/PreviewPanel';
 import ScanBodyPanel, { ScanBodyLegend } from './scanbody/ScanBodyPanel';
 import SceneOverlay from './SceneOverlay';
 import TeethIdMarkers from './teethid/teethIdMarkers';
 import TeethIdPanel from './teethid/TeethIdPanel';
-import ToothAlignOverlay from './toothalign/ToothAlignOverlay';
 
 function App({ appSwitcher }) {
   const containerRef = useRef();
   const [isLoading, setIsLoading] = useState(false);
   const [fdi, setFdi] = useState(null);
   const [allToothFdi, setAllToothFdi] = useState('');
-  // A tab's key, or 'toothalign': AI分牙・排牙 showing API v1's panel, which has a view of its own.
   // (A hook more or less here remounts App on a hot reload, and every open page loses its 3D view.)
   const [tab, setTab] = useState('design');
   const scene = useCaseScene();
@@ -50,22 +47,19 @@ function App({ appSwitcher }) {
     PreviewScene.init();
     ScanBodyScene.init();
     OrthoScene.init();
-    ToothAlignScene.init();
   }, []);
 
-  // The model preview, 掃描桿定位 and AI分牙・排牙 (its flow, and API v1's panel) each have the view to
-  // themselves, on their own layer; every other tab shows the case. Leave before entering: each one
-  // saves the camera view it hands back, so the one being left has to go first.
+  // The model preview, 掃描桿定位 and AI分牙・排牙 each have the view to themselves, on their
+  // own layer; every other tab shows the case. Leave before entering: each one saves the camera view it
+  // hands back, so the one being left has to go first.
   useEffect(() => {
     if (tab !== 'preview') PreviewScene.setActive(false);
     if (tab !== 'scanbody') ScanBodyScene.setActive(false);
     if (tab !== 'ortho') OrthoScene.setActive(false);
-    if (tab !== 'toothalign') ToothAlignScene.setActive(false);
     if (tab === 'preview') PreviewScene.setActive(true);
     if (tab === 'scanbody') ScanBodyScene.setActive(true);
     if (tab === 'ortho') OrthoScene.setActive(true);
-    if (tab === 'toothalign') ToothAlignScene.setActive(true);
-    MarginEditor.setSuspended(['preview', 'scanbody', 'ortho', 'toothalign'].includes(tab));
+    MarginEditor.setSuspended(['preview', 'scanbody', 'ortho'].includes(tab));
     // AI齒位 shows the case (layer 0) with its own labels on it, only while it is open.
     TeethIdMarkers.setActive(tab === 'teethid');
   }, [tab]);
@@ -91,7 +85,7 @@ function App({ appSwitcher }) {
             <Tabs
               className='side-tabs'
               size='small'
-              activeKey={tab === 'toothalign' ? 'ortho' : tab}
+              activeKey={tab}
               onChange={setTab}
               items={[
                 {
@@ -145,7 +139,7 @@ function App({ appSwitcher }) {
                   // of scans (or the design tab's, one click away).
                   key: 'ortho',
                   label: 'AI分牙・排牙',
-                  children: <OrthoTab tab={tab} setTab={setTab} />,
+                  children: <OrthoPanel />,
                 },
                 {
                   key: 'legacy',
@@ -159,8 +153,7 @@ function App({ appSwitcher }) {
             <div ref={containerRef} className='editor' />
             {tab === 'preview' ? <PreviewOverlay />
               : tab === 'scanbody' ? <ScanBodyLegend />
-                : tab === 'ortho' ? <OrthoOverlay />
-                  : tab === 'toothalign' ? <ToothAlignOverlay /> : <SceneOverlay />}
+                : tab === 'ortho' ? <OrthoOverlay /> : <SceneOverlay />}
           </main>
         </div>
       </Spin>

@@ -2,6 +2,16 @@
 
 最新的一版在最上面。每次 API 更新都會在這裡加一節，並同步更新「API 串接文件」。
 
+## 2026-12-24　正式站：失敗訊息寫清楚原因，收縫出錯不再讓整筆失敗；API v1 停用
+
+**呼叫方式、結果格式和速度都沒有變。**
+
+- 12-23 在測試站的這兩項，正式站（`ai.inteware.com.tw`）也換好了：排牙、分牙失敗時 `message` 開頭是固定的錯誤碼（`no_teeth`、`too_few_teeth`、`frame_refused`、`align_failed`），後面是中文說明；收縫出問題時 job 照樣 `succeeded`，寫在 `issues`。
+- **如果你們的程式在比對 `align refused` 或 `73_align.py exited with 1`，請改看開頭的錯誤碼。** 括號裡的英文是給我們查原因用的，可能會改，不要拿來判斷。
+- API v1（`ezai2.inteware.com.tw/toothssm/v1/…`）和獨立的 ToothRoot 服務（`/toothroot/…`）停用，請用 v2；對照表見「API v2 串接文件」〈從 v1 換到 v2〉。`seg: toothroot` 照常可用。
+- 「API v2 串接文件」補上原本只寫在 v1 文件的兩段：〈分牙標記檔 `.trimp`〉、〈問題回報 `issues`〉。
+- 長牙根 `root: toothroot` 仍然只在測試站。
+
 ## 2026-12-23　可以選分牙的方法：`seg: tsegnet`、`seg: toothroot`
 
 **正式站和測試站都有。不送 `seg` 時和之前完全一樣**，速度也沒有變。
@@ -15,7 +25,7 @@
 
 ## 2026-12-23　測試站：失敗訊息寫清楚原因，收縫出錯不再讓整筆失敗
 
-**目前只在測試站**（`test-ai.inteware.com.tw`），正式站換的時間另行通知。呼叫方式、結果格式和速度都沒有變。
+先在測試站（`test-ai.inteware.com.tw`），正式站 2026-12-24 換好。呼叫方式、結果格式和速度都沒有變。
 
 - 排牙、分牙失敗時，`message` 開頭改成固定的錯誤碼，後面是中文說明：`no_teeth`（分不出牙齒）、`too_few_teeth`（牙不到 4 顆，會寫分到哪幾顆）、`frame_refused`（定不出咬合面、前後或左右）、`align_failed`（排牙程式出錯）。之前都是 `step_failed` 加英文。
 - **如果你們的程式在比對 `align refused` 或 `73_align.py exited with 1`，請改看開頭的錯誤碼**；沒看過的錯誤碼當成 `step_failed`。

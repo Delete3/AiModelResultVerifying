@@ -1,6 +1,6 @@
 node_modules
 public/*
-# the API documents the AI排牙 tab serves (src/views/toothalign/ToothSsmDocs.jsx) are kept
+# the API documents the AI排牙 tab serves (src/views/ortho/ToothSsmDocs.jsx) are kept
 !public/docs/
 # the scan body library the 掃描桿定位 tab overlays (ezai-scanbody library/)
 !public/scanbody-library/

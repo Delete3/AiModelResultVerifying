@@ -46,27 +46,15 @@ const PIPELINE_RTX5090_API_URL = process.env.PIPELINE_RTX5090_API_URL
 // application as /pipeline, and the prefix belongs in the target because ezai2 is a gateway.
 const FSABUTMENT_RTX5090_API_URL = process.env.FSABUTMENT_RTX5090_API_URL
   || 'https://ezai2.inteware.com.tw/fsabutment'
-// ToothRoot on that same box (added 2026-10-07): the orthodontic team's AI tooth
-// segmentation and root generation (htyau/ToothRoot, served by its deploy/deploy_api.py).
-// Not part of the ezai chain; it shares the gateway for FSAbutment's reason -- this box cannot
-// route to 192.168.50.0/24 -- and sits behind the same Access application, so the same token.
-// Only the "AI分牙" tab calls it.
-const TOOTHROOT_RTX5090_API_URL = process.env.TOOTHROOT_RTX5090_API_URL
-  || 'https://ezai2.inteware.com.tw/toothroot'
-// This box's ToothRoot (Chiayi's standby from 2026-10-12) was stopped on 2026-11-17 to free the card.
 // tooth_ssm (added 2026-10-13): the orthodontic team's AI tooth arrangement (htyau/ssm_project),
 // for the "AI排牙" tab. THIS box has served only its API v2 since 2026-11-17 (v1 on 8036 retired, the
 // user), reached through this box's own gateway (8030, /toothssm/v2/ -> 172.17.0.1:8034): the same
 // paths as ezai2's, so one client serves both boxes, and no credential (host.docker.internal).
-// The Chiayi box's copy is reached like ToothRoot's, through ezai2 and the same Access token.
+// The Chiayi box's copy is reached through ezai2 with the same Access token as /fsabutment above; it
+// has served only API v2 since 2026-12-24. ToothRoot's own service is gone too: its models run in v2.
 const TOOTHSSM_Z790_API_URL = process.env.TOOTHSSM_Z790_API_URL || 'http://host.docker.internal:8030/toothssm'
 const TOOTHSSM_RTX5090_API_URL = process.env.TOOTHSSM_RTX5090_API_URL
   || 'https://ezai2.inteware.com.tw/toothssm'
-// The Chiayi box's TEST tooth_ssm (added 2026-10-29): crown=exact by default (the scan's own crown
-// on every tooth, neighbours parted), for the "AI排牙" tab's third target. Same Access application
-// and token as the line above; it comes down when crown=exact reaches production.
-const TOOTHSSM_FIT_API_URL = process.env.TOOTHSSM_FIT_API_URL
-  || 'https://ezai2.inteware.com.tw/toothssm-fit'
 const RTX5090_CF_CLIENT_ID = process.env.RTX5090_CF_CLIENT_ID || ''
 const RTX5090_CF_CLIENT_SECRET = process.env.RTX5090_CF_CLIENT_SECRET || ''
 const RTX5090_CONFIGURED = Boolean(RTX5090_CF_CLIENT_ID && RTX5090_CF_CLIENT_SECRET)
@@ -532,9 +520,7 @@ export default defineConfig({
         // disabled by exactly the same missing credential and deserves the same message
         // rather than a 403 HTML page the frontend cannot parse.
         server.middlewares.use('/api/fsabutment-rtx5090', unconfigured)
-        server.middlewares.use('/api/toothroot-rtx5090', unconfigured)
         server.middlewares.use('/api/toothssm-rtx5090', unconfigured)
-        server.middlewares.use('/api/toothssm-fit', unconfigured)
       },
     },
     {
@@ -778,7 +764,6 @@ export default defineConfig({
               z790_test: Boolean(PIPELINE_TEST_API_URL),
               rtx5090: RTX5090_CONFIGURED,
               rtx5090_s3: RTX5090_CONFIGURED && S3_CONFIGURED,
-              toothroot: RTX5090_CONFIGURED,
               toothssm_rtx5090: RTX5090_CONFIGURED,
               // the AI dispatcher's two hosts, in both tabs
               dispatcher: DISPATCHER_CONFIGURED,
@@ -1022,28 +1007,6 @@ export default defineConfig({
           })
         },
       },
-      // ToothRoot on the Chiayi box (2026-10-07), for the "AI分牙" tab. No shorter key
-      // matches it, so its place in this list is free. The same three Access fixes as the
-      // routes above, for the same reasons; do not simplify any of them away. Its uploads are
-      // two gzipped arch scans and its downloads are gzipped PLYs (Content-Encoding passes
-      // straight through to the browser, which inflates them).
-      '/api/toothroot-rtx5090': {
-        target: TOOTHROOT_RTX5090_API_URL,
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/api\/toothroot-rtx5090/, ''),
-        headers: {
-          'CF-Access-Client-Id': RTX5090_CF_CLIENT_ID,
-          'CF-Access-Client-Secret': RTX5090_CF_CLIENT_SECRET,
-        },
-        configure: (proxy) => {
-          proxy.on('proxyReq', (proxyReq) => {
-            proxyReq.removeHeader('cookie')
-          })
-          proxy.on('proxyRes', (proxyRes) => {
-            delete proxyRes.headers['set-cookie']
-          })
-        },
-      },
       // tooth_ssm (2026-10-13), for the "AI排牙" tab. No shorter key matches either route. This
       // box's (API v2 only since 2026-11-17) goes through its own gateway and needs nothing but the
       // address; the Chiayi one goes through Access and gets the same three fixes as the routes
@@ -1057,26 +1020,6 @@ export default defineConfig({
         target: TOOTHSSM_RTX5090_API_URL,
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api\/toothssm-rtx5090/, ''),
-        headers: {
-          'CF-Access-Client-Id': RTX5090_CF_CLIENT_ID,
-          'CF-Access-Client-Secret': RTX5090_CF_CLIENT_SECRET,
-        },
-        configure: (proxy) => {
-          proxy.on('proxyReq', (proxyReq) => {
-            proxyReq.removeHeader('cookie')
-          })
-          proxy.on('proxyRes', (proxyRes) => {
-            delete proxyRes.headers['set-cookie']
-          })
-        },
-      },
-      // The Chiayi TEST tooth_ssm (2026-10-29, crown=exact). Named so that no other key is a prefix
-      // of it ('/api/toothssm-rtx5090-fit' would be caught by the route above); the same three
-      // Access fixes, for the same reasons.
-      '/api/toothssm-fit': {
-        target: TOOTHSSM_FIT_API_URL,
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/api\/toothssm-fit/, ''),
         headers: {
           'CF-Access-Client-Id': RTX5090_CF_CLIENT_ID,
           'CF-Access-Client-Secret': RTX5090_CF_CLIENT_SECRET,

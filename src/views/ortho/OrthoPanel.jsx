@@ -11,13 +11,13 @@ import {
 } from '../../utils/function/ortho/orthoFlow';
 import { JAWS, JAW_NAME, crownsOf, geometryOf, readScan } from '../../utils/function/ortho/orthoScan';
 import { readCrownsZip } from '../../utils/function/ToothSsmV2Api';
-import ToothSsmDocs from '../toothalign/ToothSsmDocs';
 import CompareSection from './CompareSection';
 import DisplaySection from './DisplaySection';
 import FlowSection from './FlowSection';
 import { readFrame } from './orthoText';
 import ResultSection from './ResultSection';
 import ScanSection from './ScanSection';
+import ToothSsmDocs from './ToothSsmDocs';
 
 const NO_SCANS = { upper: null, lower: null };
 const NOTHING = { segs: {}, roots: null, plan: null };
@@ -27,12 +27,12 @@ const NO_FRAME = { on: false, up: '', forward: '' };
  * The AI分牙・排牙 tab (2026-12-22): 分牙 -> 生成牙根 -> 排牙 on one pair of scans, or one scan, each step
  * by the method chosen for it (orthoFlow.js has which go together and how), stopping at any of them.
  * Untouched, a run is tooth_ssm all the way. It took the place of two tabs, AI分牙 (ToothRoot, TSegNet)
- * and AI排牙 (tooth_ssm's API v2); API v1's panel is still there behind 「API v1 介面」.
+ * and AI排牙 (tooth_ssm's API v2). API v1 and its panel were retired on 2026-12-24.
  *
  * A step's result is kept with what it was made from (`key`), so a run does only what the choice now
  * needs, and the segmentations by different methods stay side by side to compare.
  */
-const OrthoPanel = ({ onOpenV1 }) => {
+const OrthoPanel = () => {
   const [mode, setMode] = useState('scans');
   const [scans, setScans] = useState(NO_SCANS);
   const [sides, setSides] = useState({});           // scan id -> the upper/lower classifier's answer
@@ -274,7 +274,6 @@ const OrthoPanel = ({ onOpenV1 }) => {
     <section className='panel-section'>
       <div className='section-title'>tooth_ssm API 文件</div>
       <ToothSsmDocs />
-      <div className='health-line'>舊的 API v1 還在正式服務。<a onClick={onOpenV1}>開啟 API v1 介面</a></div>
     </section>
   </div>;
 };

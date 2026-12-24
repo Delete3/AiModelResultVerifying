@@ -7,12 +7,12 @@ import { downloadBlob } from '../../utils/tool/useStores';
 
 // A tab's API documents for the team that integrates that API, served as static files from
 // public/docs/<api>/ so that one edit there is what the team downloads -- AI排牙 since
-// 2026-10-30 (toothalign/ToothSsmDocs.jsx), 牙冠設計 since 2026-11-03 (design/CrownDocs.jsx):
+// 2026-10-30 (ortho/ToothSsmDocs.jsx), 牙冠設計 since 2026-11-03 (design/CrownDocs.jsx):
 //
 //   api.md        the integration guide -- its 「文件版本：YYYY-MM-DD」 line is the version shown
 //   changelog.md  what changed, newest first -- its first `## <date>　<title>` is "this version"
 //
-// Any number of guides beside the change log (AI排牙 has two since 2026-11-11: API v2 and v1),
+// Any number of guides beside the change log (AI排牙 had two, API v2 and v1, until 2026-12-24),
 // each with its own button, tab and version.
 //
 // With `entries` (牙冠設計 since 2026-11-18) the bar shows the latest entries in full, the newest one

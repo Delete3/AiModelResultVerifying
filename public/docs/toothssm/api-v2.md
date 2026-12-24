@@ -1,6 +1,6 @@
 # AI排牙 API v2 串接說明
 
-文件版本：2026-12-23（可以選分牙的方法 `seg: tsegnet`、`toothroot`，正式站和測試站都有，見〈分牙和牙根的方法〉；**測試站**的失敗訊息改成固定的錯誤碼加中文說明，收縫出錯不再讓整筆失敗，見〈錯誤〉；正式站還沒換）。之前：2026-12-22（**請保管 `job_id`**，回報問題時要靠它，見〈保管 `job_id`〉；每筆單會另存一份，只用來查問題）；2026-12-16（試接版；牙軸改從牙冠算，**只做分牙就有**，虛擬牙根也沿這個牙軸長，見〈牙軸 teeth/axes.json〉；生成可以只重做手調過的牙，見〈只重做手調過的牙（`regenerate`）〉；排牙預設推開重疊的鄰牙 `push_overlaps`；可以只送一顎的口掃，見〈只有一顎的口掃〉）。v2 現在在 AI 分派器的**測試站**；正式站換成 v2 的時間另行通知。舊版 v1（嘉義的 `/toothssm/v1/...`，見「API v1 串接文件」；台中的 v1 在 2026-11-17 停止）照常可用，換成 v2 之後保留到約 2026-11-24。每次 API 更新的內容，見同一處的「更新內容」。
+文件版本：2026-12-24（失敗訊息的錯誤碼加中文說明，**正式站也有了**，見〈錯誤〉；API v1 停用，這份文件不用再配 v1 文件看：標記檔格式見〈分牙標記檔 `.trimp`〉，問題代碼見〈問題回報 `issues`〉）。之前：2026-12-23（可以選分牙的方法 `seg: tsegnet`、`toothroot`，見〈分牙和牙根的方法〉）；2026-12-22（**請保管 `job_id`**，回報問題時要靠它，見〈保管 `job_id`〉；每筆單會另存一份，只用來查問題）；2026-12-16（牙軸改從牙冠算，**只做分牙就有**，虛擬牙根也沿這個牙軸長，見〈牙軸 teeth/axes.json〉）。v2 在 AI 分派器的正式站和測試站都有。每次 API 更新的內容，見同一處的「更新內容」。
 
 v2 把 AI排牙拆成三個步驟，可以任意組合：
 
@@ -91,7 +91,7 @@ v2 把 AI排牙拆成三個步驟，可以任意組合：
 | 名稱 | 內容 | 格式 |
 |---|---|---|
 | `upper.scan`、`lower.scan` | 上、下顎口掃，原始解析度 | `.stl` `.ply` `.obj` `.tri`（可加 `.gz`） |
-| `upper.labels`、`lower.labels` | 分牙標記 | TRIMP v1：每個面 1 byte（0 牙齦、FDI 牙位、254 未分），面的順序和同一顎的口掃相同（見 v1 文件〈分割標記檔 `.trimp`〉和 `trimp_read.cpp`） |
+| `upper.labels`、`lower.labels` | 分牙標記 | TRIMP v1：每個面 1 byte（0 牙齦、FDI 牙位、254 未分），面的順序和同一顎的口掃相同（見〈分牙標記檔 `.trimp`〉） |
 | `bundle` | 結果包，或 `job:<id>` | zip：v2 的結果包；v1 的精簡包（`contents=slim`）也收 |
 | `crowns` | 分開的牙冠，每顆牙一個檔（只能排牙，見下節） | zip：檔名是 FDI 牙位，`.stl` `.ply` `.obj` `.tri`（可加 `.gz`） |
 
@@ -298,7 +298,7 @@ internal/<顎>.tri         只在服務移動過那一顎時才有，見下
 - `gaps_over_0.05mm`：列入要收的牙對中，縫隙超過 0.05 mm 的對數。`model` 是排牙模型排完，`after` 是收縫後。
 - `contacts`：每對相鄰牙的鄰接值，mm，正的是縫隙、負的是重疊。`before` 排牙前、`model` 排牙模型排完、`after` 收縫後。`closed` 是這對有沒有列入要收的牙對，**不代表一定收起來了**，請看 `after`。
 - 目前的限制：排牙模型拉開超過約 1.5 mm 的縫收不起來，`after` 會維持原樣。遇到時請告訴我們。
-- 某顆整牙不完整（牙齦線以上幾乎沒有東西）時，收縫不算它，`skipped` 列出牙號（沒有這種牙就沒有這個欄位）。程式出錯時 `applied` 是 `false`、`why` 以 `failed:` 開頭，牙齒在排牙模型排的位置。（2026-12-23 起，測試站）
+- 某顆整牙不完整（牙齦線以上幾乎沒有東西）時，收縫不算它，`skipped` 列出牙號（沒有這種牙就沒有這個欄位）。程式出錯時 `applied` 是 `false`、`why` 以 `failed:` 開頭，牙齒在排牙模型排的位置。
 
 #### 推開重疊 `push_overlaps`
 
@@ -333,7 +333,7 @@ internal/<顎>.tri         只在服務移動過那一顎時才有，見下
 - 和技師在 CBCT 上的真實牙軸比，平均差約 8°（舊的、從生成牙根算的約 13°）。每筆 job（兩顎）多花約 0.3 秒。
 - `regenerate` 時，沒重做的牙的牙軸和上一筆**逐位元組相同**。
 
-格式和 v1 的 `tooth_axes.json` 相同（見 v1 文件〈牙軸〉），座標系是你送來的口掃，單位 mm。多了兩個欄位：
+座標系是你送來的口掃，單位 mm。每顆牙的欄位在下面，另外有：
 
 | 欄位 | 說明 |
 |---|---|
@@ -341,6 +341,36 @@ internal/<顎>.tri         只在服務移動過那一顎時才有，見下
 | `model` | 算牙軸的模型版本，例如 `crown_axis v1 (2026-12-15)` |
 
 每顆牙（`teeth` 裡以 FDI 為鍵）：`origin` 牙冠中心；`z` 從牙根指向牙冠的單位向量（牙軸）；`y` 朝牙弓外側；`x`＝`y`×`z`；`apex` 估計的根尖（`origin` 沿 −`z` 走該牙種的牙根中位長度，只是估計）；`matrix` 4×4（列優先），牙齒座標系 → 口掃座標系。
+
+## 分牙標記檔 `.trimp`
+
+TRIMP v1（TRI Mark Per-face；v1 是檔案格式的版本，和 API 的版本無關）。每個面一個 byte，照 `scan/<顎>` 的面順序：`0`＝牙齦、`11`–`48`＝那顆牙的 FDI、`254`＝不屬於任何部分。檔案是 32 byte 的檔頭、標記資料、（選用的）延伸區塊，little-endian：
+
+| 位移 | 大小 | 欄位 | 內容 |
+|---|---|---|---|
+| 0 | 4 | magic | `TRMP` |
+| 4 | 1 | version | `1`；不認得的版本要拒絕 |
+| 5 | 1 | element | `0`＝每個面一個標記（結果包都是 0）、`1`＝每個頂點一個 |
+| 6 | 1 | jaw | `0`＝未指定、`1`＝上顎、`2`＝下顎 |
+| 7 | 1 | codec | `0`＝不壓縮、`1`＝zlib（RFC 1950，zlib 的 `uncompress` 直接解） |
+| 8 | 4 | count | `uint32`，標記數＝口掃的面數 |
+| 12 | 8 | fingerprint | 口掃的指紋（見下） |
+| 20 | 4 | payload_len | `uint32`，標記資料（壓縮後）的 byte 數 |
+| 24 | 4 | crc32 | `uint32`，解壓後 `count` 個標記的 CRC-32（zlib 的 `crc32`） |
+| 28 | 4 | reserved | `0` |
+| 32 | payload_len | payload | 標記資料 |
+| … | | chunks | 到檔尾為止：4 個 ASCII 字元的 tag、`uint32` 長度、資料。目前沒有定義任何區塊；讀取時跳過不認得的 |
+
+- **指紋**：把口掃每個面的三個角點座標（`float32`，依面的順序，角點照面裡存的順序，每個面 36 byte）接起來算 SHA-256，取前 8 byte。`-0.0` 當成 `+0.0`。讀取時用手上的口掃算一次，面數或指紋對不上就不要用：表示標記屬於另一份口掃，或口掃被重新匯出、面的順序變了。
+- 口掃被移動、減面、重新排序後指紋就會變：標記只屬於產生它的那一份口掃。
+- 改標記後寫回：改標記資料裡的值，重算 CRC-32、重新 zlib 壓縮、更新 `payload_len`；`count` 和 `fingerprint` 不變（同一份口掃）。
+- `.tri` V1（整顆牙、排好的網格用的格式，口掃也可以用它上傳）：little-endian，`uint32` 頂點數 V、`uint32` 面數 F、`float32[V][3]` 頂點座標（mm）、`uint32[F][3]` 每個面的三個頂點索引（從 0 開始）。
+- C++ 讀取範例：[trimp_read.cpp](/docs/toothssm/trimp_read.cpp)，只需要 zlib。讀 `.tri` 口掃和它的 `.trimp`、檢查面數和指紋、印出每個標記有幾個面，也可以把一顆牙的面輸出成 OBJ：
+
+```bash
+g++ -std=c++17 -O2 trimp_read.cpp -lz -o trimp_read
+./trimp_read scan/upper.tri labels/upper.trimp tooth_11.obj 11
+```
 
 ## 狀態（`GET /v2/jobs/{id}`）
 
@@ -357,7 +387,57 @@ internal/<顎>.tri         只在服務移動過那一顎時才有，見下
 | `error` | 失敗時：`code`、`message` |
 
 - `summary.labels` 的大小看口掃的面順序：面依空間排好的口掃一顎約 8 KB，面順序亂的一顎 50–110 KB。
-- `issues` 是分牙、生成、排牙的問題清單，格式同 v1（見 v1 文件〈問題回報〉）。排牙的有 `align.one_jaw`（只有一顎，info）、`align.frame_differs`（給的座標系和牙冠算的差超過 15°，warning）、`align.tooth_not_measured` 和 `align.gaps_failed`（收縫的問題，warning，見〈錯誤〉最後）。有問題 job 也不會停。
+- `issues` 是分牙、生成、排牙的問題清單，見〈問題回報 `issues`〉。有問題 job 也不會停。
+
+## 問題回報 `issues`
+
+`summary.issues` 列出服務自己檢查到的問題。發現問題時 job 不會停下來，會照常做完；要怎麼顯示、要不要擋下這筆結果，由呼叫端決定。job 失敗時，前面步驟檢查到的問題寫在 `error.message` 最後（「先前的檢查：…」）。
+
+每一筆的欄位：
+
+| 欄位 | 內容 |
+|---|---|
+| `code` | 固定的英文代碼（見下表），程式用它判斷 |
+| `level` | `error`：幾乎確定有錯；`warning`：可能有錯，請看一下；`info`：提醒，不一定是錯 |
+| `stage` | `segment`、`generate` 或 `align` |
+| `jaw` | `upper`、`lower`；和兩顎都有關時是 null |
+| `teeth` | 相關的 FDI 牙位（服務標的號碼） |
+| `message` | 中文說明，可以直接顯示 |
+| `details` | 數字依據（寬度、高度、重疊體積……），各代碼不同 |
+
+```json
+{"code": "seg.merged", "level": "error", "stage": "segment", "jaw": "upper", "teeth": [25, 26],
+ "message": "26 寬 21.2 mm，約一般 26 的 1.8 倍，像兩顆牙被分成同一顆（25 沒有分到）",
+ "details": {"width_mm": 21.2, "typical_mm": 11.7}}
+```
+
+| `code` | `level` | 意思 |
+|---|---|---|
+| `seg.merged` | error | 這顆的寬度像兩顆牙：兩顆牙冠被分成同一個號碼。`teeth` 是這顆和沒分到的鄰牙 |
+| `seg.number` | error 或 warning | 依牙寬和牙弓上的順序，這幾顆的號碼比較像另一組；`details.suggested` 是建議的號碼。最常見的是缺牙（例如拔掉的 15）時沒有跳號 |
+| `seg.number_unsure` | warning | `tsegnet`、`toothroot`：編號接近兩種可能，請給人看 |
+| `seg.order` | error | 號碼順序和牙弓上的位置不一致 |
+| `seg.boundary_on_crown` | error | 相鄰兩顆的分界線越過牙冠的咬合面：一顆牙被切成兩半，或一顆長到鄰牙上 |
+| `seg.unlabelled_tooth` | warning | 兩顆之間有空隙，但那裡和牙冠差不多高：可能有一顆牙沒分到 |
+| `seg.pieces` | warning | 同一個號碼分成好幾塊 |
+| `seg.small` | warning | 牙冠太小，可能是碎片 |
+| `seg.few_teeth` | warning | 一顎分到的牙少於 6 顆 |
+| `seg.space` | info | 兩顆之間有一顆牙大小的空隙（缺牙或拔牙的空間） |
+| `input.not_in_bite` | warning | 兩顎的咬合方向不平行 |
+| `input.jaws_reposed` | info | 兩顎朝同一邊，上顎已擺到估計的咬合位置 |
+| `input.jaw_mismatch` | warning | `tsegnet`、`toothroot`：上下顎可能放反 |
+| `seg.engulfed` | error | 生成的牙長到鄰牙的位置，已用鄰牙切開，多半是分牙錯。`stage` 是 `generate` |
+| `gen.failed` | error | 有牙冠，但沒有生成整顆牙；`details.why` 是原因 |
+| `gen.crown_not_fitted` | warning | `crown=fit` 或 `exact`：這顆的牙冠沒能貼到口掃上 |
+| `gen.generated_root` | info | `root=virtual`：做不出虛擬牙根，改接 AI 生成的牙根 |
+| `gen.overlap_left` | warning | 推開鄰牙後仍有重疊 |
+| `align.one_jaw` | info | 只有一顎，排牙沒有考慮咬合 |
+| `align.frame_differs` | warning | 給的座標系和牙冠算的差超過 15° |
+| `align.tooth_not_measured` | warning | 某顆整牙不完整，收縫時沒算它 |
+| `align.gaps_failed` | warning | 這次沒有收縫，牙齒在排牙模型排的位置 |
+
+- 之後可能會增加新的代碼。遇到不認得的代碼，請照它的 `level` 處理、顯示 `message`。
+- **看不出來的錯**：寬度差不多的牙互相標錯（47／48、16／17、下顎門牙 31／32、上顎 12／13、14／15）；牙弓最後面那顆臼齒整顆沒分到；31 和 41 左右對調；留存的乳臼齒會被當成號碼錯，以 `seg.number` 的 warning 回報。
 
 ## 錯誤
 
@@ -380,7 +460,7 @@ job 失敗（`status` 是 `failed`）：
 
 服務的錯誤碼（出現在 `input_rejected` 的 `message`）：`unknown_input`（沒有這個輸入名稱）、`missing_input`（缺哪些輸入；一顎的口掃配另一顎的 labels 也是）、`input_not_used`、`duplicate_input`（`crowns` 和口掃、labels、`bundle` 一起送）、`param_not_used`、`conflicting_params`（例如 `root=none` 又要排牙、`occlusal_up` 和 `occlusal_forward` 只給一個、`regenerate` 和 `segment` 一起送）、`invalid_params`（例如 `occlusal_up` 和 `occlusal_forward` 差不到 45°）、`invalid_input`（檔案讀不了，或標記和口掃對不上），以及某一步算失敗時的這幾個：
 
-**下面的表 2026-12-23 起在測試站，正式站還沒換**：正式站目前這些情況一律是 `step_failed`，說明是英文（例如 `align refused: …`、`73_align.py exited with 1`），收縫出錯時整筆失敗。兩邊都要能處理。
+下面的表 2026-12-24 起正式站也有（2026-12-23 起在測試站）。之前這些情況一律是 `step_failed` 加英文（例如 `align refused: …`、`73_align.py exited with 1`），收縫出錯時整筆失敗。
 
 | 服務的錯誤碼 | 意思 | 怎麼辦 |
 |---|---|---|
@@ -417,6 +497,8 @@ job 失敗（`status` 是 `failed`）：
 
 ## 從 v1 換到 v2
 
+v1（`/toothssm/v1/…`）2026-12-24 停用。還有舊程式的話，照這張表改：
+
 | v1 | v2 |
 |---|---|
 | `POST /v1/jobs`（預設一路做到排牙） | `steps: ["segment", "generate", "align"]` |
@@ -425,12 +507,12 @@ job 失敗（`status` 是 `failed`）：
 | `start=generate`＋`teeth` zip | `["generate"]`＋`bundle` |
 | `start=align`＋`teeth` zip（要牙冠和整顆牙） | `["align"]`＋`bundle` 或口掃＋labels（整顆牙可以不給） |
 | （沒有） | `["segment", "align"]`：分牙後直接排牙，約 21 秒 |
-| `/run` 換參數重跑 | 新的 job，`inputs` 用 `job:<id>` |
+| `/run` 換參數重跑、`/run` 加 `labels_upper`／`labels_lower` | 新的 job，`inputs` 用 `job:<id>` |
 | 精簡包 `contents=slim` | 結果包；v1 的精簡包也能當 v2 的 `bundle` |
 | `result/tooth_axes.json` | `teeth/axes.json` |
 | `aligned_transforms_world.json` | `plan.json` |
 | 合併、上色的整顎網格 | 不提供 |
-| 主機的網址（2026-11-17 起只剩嘉義），自己備援 | 一個網址，分派器挑台、自動換台 |
+| 主機的網址，自己備援 | 一個網址，分派器挑台、自動換台 |
 
 ## 範例（Python 標準函式庫）
 

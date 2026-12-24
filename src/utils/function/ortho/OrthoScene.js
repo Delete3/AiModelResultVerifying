@@ -7,7 +7,7 @@ import { FDI_PALETTE, JAWS, geometryOf, isTooth } from './orthoScan';
 
 // The AI分牙・排牙 tab's 3D view: the two scans, a segmentation painted on them, the whole teeth, and
 // the teeth after the arrangement. Like the other tabs with a view of their own it shares the one scene
-// and camera and draws on its own layer (0 the case, 1 the preview, 3 AI排牙 API v1).
+// and camera and draws on its own layer (0 the case, 1 the preview).
 const ORTHO_LAYER = 2;
 
 // Everything is in the frame of the scans as uploaded: labels cut those very faces, each service maps its
