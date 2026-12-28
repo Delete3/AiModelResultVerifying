@@ -21,6 +21,8 @@ const RUN_COLOR = { rule: '#2f9e44', ai: '#e8590c', seed: '#ae3ec9' };
 
 /** The library's models, served from public/scanbody-library/ (ezai-scanbody's library/). */
 const LIBRARY_URL = '/scanbody-library';
+// The library's version (result.library): new model files get new URLs, past the browser's cache.
+const LIBRARY_VERSION = 'ezai-20261228';
 
 const onLayer = object => {
   object.traverse(child => child.layers.set(SCANBODY_LAYER));
@@ -195,7 +197,7 @@ class ScanBodyScene {
 
   libraryModel(cls) {
     if (!this.library.has(cls)) {
-      const loading = fetch(`${LIBRARY_URL}/${encodeURIComponent(cls)}.stl`)
+      const loading = fetch(`${LIBRARY_URL}/${encodeURIComponent(cls)}.stl?v=${LIBRARY_VERSION}`)
         .then(response => {
           if (!response.ok) throw new Error(`牙冠庫模型 ${cls}：HTTP ${response.status}`);
           return response.arrayBuffer();

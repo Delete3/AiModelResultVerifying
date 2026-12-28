@@ -13,7 +13,7 @@ import {
 // eztest's .js in browsers for 4 hours, and a cached module without a new export would blank
 // the page.
 
-/** The scan body library's classes (ezai-scanbody library/, the colleague's 2026-12-09 set). */
+/** The scan body library's classes (ezai-scanbody library/; public/scanbody-library/ has the same files). */
 const CLASSES = ['01', '02', '03', '04', 'O_M_M', 'O_R_M'];
 
 const STATUS_LABEL = { confirmed: '確定', needs_review: '要確認', unknown_class: '不認得' };
@@ -25,6 +25,7 @@ const WARNING_LABEL = {
   not_confirmed: '有要確認的',
   platform_unknown: '平台偏移未知：位置是模型原點',
   ai_found_none: 'AI 沒找到，改用規則版',
+  axis_reversed: '軸向可能反了',
 };
 
 const MAX_GZ = 94 * 1024 * 1024;
@@ -77,7 +78,7 @@ const waitForJob = async (view, { route, timeoutMs, onStage }) => {
  * Resolves { view, result, uploadSeconds, totalSeconds }.
  */
 const runScanBody = async ({
-  file, method = 'rule', expected, classes, seed, route = 'auto', onStage = () => {}, timeoutMs = 3 * 60 * 1000,
+  file, method = 'ai', expected, classes, seed, route = 'auto', onStage = () => {}, timeoutMs = 3 * 60 * 1000,
 }) => {
   const startedAt = performance.now();
   const { url, seconds: uploadSeconds } = await jigUrl(file, onStage);
@@ -86,8 +87,8 @@ const runScanBody = async ({
   if (classes?.length) params.classes = classes.join(',');
   if (seed) params.seed = [...seed.point, ...seed.normal].map(v => Number(v).toFixed(4)).join(',');
   onStage(`送出（${method === 'ai' ? 'AI 版' : seed ? '點選' : '規則版'}）…`);
-  // The AI method takes ~10 s on 4 cores, and a cloud container's first boot after a deploy
-  // about half a minute.
+  // The AI method takes 2-4 s, and a cloud container's first boot after a deploy about half a
+  // minute.
   let view = await createDispatcherJob({ mode: 'scanbody', route, inputs: { scans: [url] }, params, deadline_s: 120 });
   try {
     view = await waitForJob(view, { route, timeoutMs, onStage });

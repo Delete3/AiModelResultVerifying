@@ -45,7 +45,7 @@ const RunCard = ({ kind, run, visible }) => {
         {bodies.length} 支 · 服務 {result.timing?.service_s ?? result.timing?.total_s ?? '?'} 秒 · job {timing.total_s ?? '?'} 秒
         · 共 {totalSeconds.toFixed(1)} 秒{uploadSeconds ? `（含上傳 ${uploadSeconds.toFixed(1)}）` : ''} · {view.where ?? '?'}
         {result.method_used && result.method_used !== result.method ? ` · 實際用 ${result.method_used}` : ''}
-        {result.retried ? ' · 放寬再找過' : ''}
+        {result.retried ? (result.method_used === 'ai' ? ' · 規則版補找過' : ' · 放寬再找過') : ''}
       </span>
     </div>
     {warnings.length > 0 && <div className='sb-warnings'>
@@ -139,7 +139,7 @@ const ScanBodyPanel = () => {
     <section className='panel-section'>
       <p className='panel-note'>
         掃描治具（或口內有掃描桿）的 STL，經分派器測試站送到 ezai-scanbody（CPU），找出每支掃描桿的種類、植體位置和軸向。
-        規則版是給呼叫端的版本（正式站 2026-12-14 起）；AI 版（同事的 DGCNN）只在這裡比較。01–04 的位置是植體平台中心；O_M_M、O_R_M 的平台還沒確認，位置是模型原點。
+        AI 版（同事的 DGCNN）是給呼叫端的版本（2026-12-28 起），找到的比植體數少時由規則版補找；規則版在這裡比較用。位置是植體平台中心。O_M_M、O_R_M 是 Osstem TS 的 Long（12 mm）：口掃裡如果是 Short（8 mm），位置會低 4 mm，畫面上分不出來。
       </p>
       <Upload.Dragger
         accept='.stl'
@@ -168,7 +168,7 @@ const ScanBodyPanel = () => {
       <div className='sb-row'>
         <span>植體數</span>
         <InputNumber min={1} max={16} value={expected} onChange={setExpected} placeholder='不知道' size='small' />
-        <span className='sb-hint'>給了，找到的比較少時會放寬再找一次</span>
+        <span className='sb-hint'>給了，找到的比較少時會再找一次</span>
       </div>
       <div className='sb-row'>
         <span>只回答</span>
@@ -189,8 +189,8 @@ const ScanBodyPanel = () => {
       </div>
       {health && <div className={`health-line ${health.ok ? 'good' : 'bad'}`}>{health.text}</div>}
       <div className='sb-buttons'>
-        <Button type='primary' disabled={!file || busy} onClick={() => run('rule')}>規則版</Button>
-        <Button disabled={!file || busy} onClick={() => run('ai')}>AI 版</Button>
+        <Button type='primary' disabled={!file || busy} onClick={() => run('ai')}>AI 版</Button>
+        <Button disabled={!file || busy} onClick={() => run('rule')}>規則版</Button>
         <Button disabled={!file || busy} onClick={() => Promise.all([run('rule'), run('ai')])}>兩個一起</Button>
         <Button
           disabled={!file || busy}
@@ -204,7 +204,7 @@ const ScanBodyPanel = () => {
 
     {['rule', 'ai', 'seed'].some(kind => runs[kind]) && <section className='panel-section'>
       <div className='section-title'>結果（點列可以看那支）</div>
-      {['rule', 'ai', 'seed'].map(kind => <RunCard key={kind} kind={kind} run={runs[kind]} visible={scene.visible[kind] ?? true} />)}
+      {['ai', 'rule', 'seed'].map(kind => <RunCard key={kind} kind={kind} run={runs[kind]} visible={scene.visible[kind] ?? true} />)}
     </section>}
 
     {done('rule') && done('ai') && <Compare rule={done('rule').result.scanbodies} ai={done('ai').result.scanbodies} />}
