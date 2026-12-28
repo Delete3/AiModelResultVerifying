@@ -31,7 +31,7 @@ const SideTag = ({ jaw, side }) => {
  * answer (scene.upperSide / lowerSide), the two are read as a pair when both are there, and 上下對調
  * (onSwap) puts right what the AI or the person got wrong.
  *
- * Props: step, fdi, setFdi, allToothFdi / setAllToothFdi (null: not asked, e.g. a drawn margin),
+ * Props: step, fdi, setFdi, allToothFdi / setAllToothFdi (null: not asked),
  * prepJaw, prepRole (the prep arch's tag: 備牙顎 or 植體位置所在顎), scene (CaseScene snapshot),
  * busy, onUpload(jaw) (an Upload beforeUpload), onUploadSorted(files), onSwap(), onRemove(jaw),
  * sorting (what the sorting is doing now, or null), sortInfo (the last sorting's browser timings),
@@ -128,8 +128,8 @@ const CaseSection = ({
         <InputNumber min={11} max={48} value={fdi} onChange={setFdi} placeholder='例如 36' disabled={disabled} />
       </label>
       {setAllToothFdi && <label>
-        <Tooltip title='同一顎有多顆備牙時填入完整清單（含本顆），供 margin 模型參考；單顆可留白'>
-          同顎所有備牙 FDI
+        <Tooltip title='這張單同一顎要做的牙全部填進來（含本顆）：隔壁那顆也要做時，兩顆牙冠各做到中間、不會重疊；AI 畫 margin 時也會參考。單顆可留白'>
+          同顎要做的牙 FDI
         </Tooltip>
         <Input value={allToothFdi} onChange={e => setAllToothFdi(e.target.value)} placeholder='例如 14,15' disabled={disabled} />
       </label>}

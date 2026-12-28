@@ -983,7 +983,9 @@ const runPipelineJob = async ({
     // the service returns the stump and the crown's outer wall over it.
     if (stump.outputs) form.append('outputs', stump.outputs);
   }
-  if (allToothFdi.trim() && !ringMode) {
+  // Not only for the AI margin (2026-12-28): a neighbour listed here gets a crown in the same order, and
+  // the pipeline builds this one up to the plane between them -- also with a drawn margin.
+  if (allToothFdi.trim()) {
     form.append('all_tooth_numbers', allToothFdi.trim());
   }
   if (ringMode) {

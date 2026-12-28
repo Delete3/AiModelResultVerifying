@@ -617,7 +617,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
         upperStl: CaseScene.files.upper,
         lowerStl: CaseScene.files.lower,
         fdi: Number(fdi),
-        allToothFdi: forProduct === 'crown' ? allToothFdi : '',
+        allToothFdi,
         mode,
         marginPts: ring ? formatMarginPts(ring, fdi) : null,
         singleArch,
@@ -792,7 +792,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
       fdi={fdi}
       setFdi={setFdi}
       allToothFdi={allToothFdi}
-      setAllToothFdi={marginMode === 'ai' ? setAllToothFdi : null}
+      setAllToothFdi={setAllToothFdi}
       prepJaw={prepJaw}
       prepRole={meta.prepRole}
       scene={scene}
