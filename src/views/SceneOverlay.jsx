@@ -28,7 +28,7 @@ const SceneOverlay = () => {
       {toggle('stump', '支台齒', scene.hasStump)}
       {toggle('peek', 'PEEK 牙冠', scene.hasPeek)}
       {toggle('tibase', '鈦基座', scene.hasTibase)}
-      {toggle('reference', 'AI margin', scene.hasReference)}
+      {toggle('reference', CaseScene.referenceRing?.userData.label ?? 'AI margin', scene.hasReference)}
       <Checkbox checked={scene.translucent} onChange={e => CaseScene.setTranslucent(e.target.checked)}>口掃半透明</Checkbox>
       <Button size='small' onClick={() => CaseScene.fitView()}>全部置中</Button>
     </div>}

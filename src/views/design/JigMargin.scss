@@ -1,0 +1,84 @@
+.jig-slot {
+  margin-bottom: 8px;
+
+  .jig-found {
+    color: #2b8a3e;
+    font-size: 12px;
+  }
+}
+
+.jig-bodies {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 13px;
+
+  .ant-radio-group {
+    display: grid;
+    gap: 4px;
+  }
+}
+
+.jig-report {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid #dee2e6;
+  border-radius: 8px;
+  background: #fafafa;
+  font-size: 12px;
+
+  .jig-report-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .jig-report-time {
+    margin-left: auto;
+    color: #868e96;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+  }
+
+  th,
+  td {
+    padding: 2px 4px;
+    text-align: right;
+    font-weight: normal;
+
+    &:first-child {
+      text-align: left;
+      color: #495057;
+    }
+  }
+
+  tbody tr {
+    border-top: 1px solid #e9ecef;
+  }
+
+  .jig-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+
+    i {
+      display: inline-block;
+      width: 14px;
+      height: 3px;
+      margin-right: 4px;
+      vertical-align: middle;
+    }
+  }
+
+  ul {
+    margin: 0;
+    padding-left: 18px;
+  }
+}

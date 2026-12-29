@@ -27,6 +27,7 @@ import CrownDocs from './CrownDocs';
 import CrownOptions from './CrownOptions';
 import CrownsResultView from './CrownsResultView';
 import describeFailure from './describeFailure';
+import JigMargin, { JigSlot, useJigMargin } from './JigMargin';
 import MarginSection from './MarginSection';
 import { PanelGroup } from './PanelGroup';
 import ResultView from './ResultView';
@@ -63,7 +64,7 @@ const PRODUCTS = {
     prepRole: '植體位置所在顎',
     settings: '支台齒與牙冠',
     action: '生成牙冠外壁',
-    marginNote: '沒有支台齒時 AI margin 模型找不到邊緣線，請直接在牙齦上畫出牙冠要落的位置，或上傳 .pts。',
+    marginNote: '直接在牙齦上畫出牙冠要落的位置，或上傳 .pts。有掃描治具（第 2 步）時可以改用「掃描桿自動預測」。',
   },
   stump: {
     label: '支台齒',
@@ -72,7 +73,7 @@ const PRODUCTS = {
     prepRole: '植體位置所在顎',
     settings: '支台齒',
     action: '生成支台齒',
-    marginNote: '沒有支台齒時 AI margin 模型找不到邊緣線，請直接在牙齦上畫出 abutment 要落的位置，或上傳 .pts。支台齒不會超出這條 margin，牙齦環太小時可以畫大一點。',
+    marginNote: '直接在牙齦上畫出 abutment 要落的位置，或上傳 .pts。支台齒不會超出這條 margin，牙齦環太小時可以畫大一點。有掃描治具（第 2 步）時可以改用「掃描桿自動預測」。',
   },
 };
 
@@ -179,6 +180,9 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
   const [manyUnlabelled, setManyUnlabelled] = useState(false);
   const [manyStop, setManyStop] = useState(false);
   const [crownsResult, setCrownsResult] = useState(null);
+  // An implant's margin (PEEK abut, 支台齒): 'jig', found from the scan body on a scanning jig, or 'custom'.
+  const [implantMargin, setImplantMargin] = useState('custom');
+  const jig = useJigMargin({ shown: active && product !== 'crown', prepJaw, fdi });
 
   const peekBuild = useLowerBuild({
     createBuilder: () => new PeekBuilder(),
@@ -237,9 +241,9 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
   const round = Boolean(site.cutbackRound);
   // ... and a cutback by its height (feature/stump-height; the production targets since 2026-12-23).
   const byHeight = Boolean(site.stumpHeight);
-  // A crown or a PEEK abut takes the AI margin or a custom one; a site with no abutment has no
-  // finish line for the margin model to find.
-  const marginMode = product === 'crown' ? marginSource : 'custom';
+  // A crown takes the AI margin or a custom one. A site with no abutment has no finish line for the
+  // margin model to find: there the scan body on a jig gives it ('jig'), or a person draws it.
+  const marginMode = product === 'crown' ? marginSource : implantMargin;
   const spec = product === 'peek' ? peekSpec : product === 'stump' ? stumpSpec : null;
   const setSpec = product === 'peek' ? setPeekSpec : setStumpSpec;
   const depthToSend = finish && spec ? sentDepth(spec) : null;
@@ -532,6 +536,13 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
   if (marginMode === 'custom') {
     if (editor.mode === 'draw') blockers.push('完成 margin 繪製（閉合）');
     else if (!editor.hasRing) blockers.push(product === 'crown' ? '繪製或上傳 margin' : '在牙齦上繪製或上傳 margin');
+    else if (editor.source === 'jig' && jig.report && jig.report.fdi !== Number(fdi)) {
+      blockers.push(`現在的 margin 是 FDI ${jig.report.fdi} 的：用掃描桿重新預測 FDI ${fdi}，或重新繪製`);
+    }
+  }
+  if (marginMode === 'jig') {
+    if (!jig.file) blockers.push('在第 2 步放入掃描治具（jig），或第 3 步改用自訂 margin');
+    else if (jig.bodies?.length > 1 && jig.chosen == null) blockers.push(`第 3 步選哪一支掃描桿是 FDI ${fdi}`);
   }
   if (product === 'peek' && !site.noAbutment) {
     blockers.push(`「${site.label}」不能做 PEEK abut（no_abutment）：改選「${labelOf(targetWith(s => s.noAbutment))}」`);
@@ -565,7 +576,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
   const shownBlockers = manyScope ? manyBlockers : blockers;
 
   const generateMode = product === 'stump' ? PIPELINE_MODES.stump
-    : marginMode === 'custom' ? PIPELINE_MODES.marginOverride : PIPELINE_MODES.full;
+    : marginMode === 'ai' ? PIPELINE_MODES.full : PIPELINE_MODES.marginOverride;
 
   const runMany = async () => {
     setRunning('job');
@@ -603,7 +614,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
   const run = async mode => {
     const predicting = mode === PIPELINE_MODES.marginOnly;
     const forProduct = product;
-    const ring = !predicting && marginMode === 'custom' ? MarginEditor.getRing() : null;
+    const ring = !predicting && marginMode !== 'ai' ? MarginEditor.getRing() : null;
     setRunning(predicting ? 'margin' : 'job');
     setError(null);
     setProgress('準備中…');
@@ -680,6 +691,30 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
     } finally {
       setRunning(null);
     }
+  };
+
+  // The margin from the scan body on the jig, into the margin editor. Resolves whether it is there.
+  const predictFromJig = async options => {
+    setRunning('margin');
+    setError(null);
+    setMarginNotice(null);
+    setProgress('準備中…');
+    dropJob();
+    CaseScene.resetScanMatrices();
+    CaseScene.clearReferenceRing();
+    try {
+      const problem = await jig.predict(setProgress, options);
+      if (problem) setError(`沒有預測出 margin：${problem}`);
+      return !problem;
+    } finally {
+      setRunning(null);
+    }
+  };
+
+  // With 掃描桿自動預測 the margin is made first, as mode=full does for a crown, and sent as a custom one.
+  const generate = async () => {
+    if (marginMode === 'jig' && !(await predictFromJig())) return;
+    run(generateMode);
   };
 
   // A stump from 即時調整 (or the job's own again) goes on screen in place of the one shown, and
@@ -821,7 +856,9 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
       setIgnoreOpposing={setIgnoreOpposing}
       noOpposing={NO_OPPOSING[product === 'stump' ? 'stump' : 'crown']}
       ignoreLabel={IGNORE_LABEL[product === 'stump' ? 'stump' : 'crown']}
-    />
+    >
+      {product !== 'crown' && <JigSlot jig={jig} disabled={Boolean(running || sorting)} onPicked={() => setImplantMargin('jig')} />}
+    </CaseSection>
 
     <ScanAiSection scene={scene} busy={running || sorting} target={target} onSwap={swapScans} onUseSites={takeSites} />
 
@@ -829,10 +866,22 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
       step={3}
       marginSource={marginMode}
       setMarginSource={value => {
-        setMarginSource(value);
-        if (value === 'ai' && editor.mode !== 'idle') MarginEditor.setEditing(false);
+        (product === 'crown' ? setMarginSource : setImplantMargin)(value);
+        if (value !== 'custom' && editor.mode !== 'idle') MarginEditor.setEditing(false);
       }}
-      customOnly={product !== 'crown'}
+      jigPanel={product === 'crown' ? null : <JigMargin
+        jig={jig}
+        auto={marginMode === 'jig'}
+        fromJig={editor.hasRing && editor.source === 'jig'}
+        canPredict={hasPrep && !running}
+        busy={running}
+        fdi={fdi}
+        onPredict={async () => {
+          if (!(await predictFromJig({ look: true }))) return;
+          setImplantMargin('custom');
+          setMarginNotice({ type: 'info', text: `掃描桿預測的 margin 已載入，可拖曳修改後再${meta.action}。` });
+        }}
+      />}
       customNote={meta.marginNote ?? null}
       fdi={fdi}
       prepJaw={prepJaw}
@@ -926,6 +975,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
           {manyUnlabelled && <Tag>inputs.scans</Tag>}
           {manyStop && <Tag>on_uncertain=stop</Tag>}
         </>}
+        {marginMode === 'jig' && <Tag>掃描桿 margin</Tag>}
         {product === 'peek' && <Tag color='green'>{SHAPE_LABEL[peekSpec.shape]}</Tag>}
         {product === 'stump' && <Tag color='gold'>{stumpKind}</Tag>}
         {axisSpec && axisSpec.axisMode !== 'natural' && <Tag color='purple'>插入方向：{AXIS_SOURCE[axisSpec.axisMode]}</Tag>}
@@ -943,7 +993,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
         block
         loading={running === 'job'}
         disabled={Boolean(running) || shownBlockers.length > 0}
-        onClick={() => (manyScope ? runMany() : run(generateMode))}
+        onClick={() => (manyScope ? runMany() : generate())}
       >
         {manyScope ? manyLabel : meta.action}
       </Button>

@@ -147,7 +147,7 @@ v2 旁邊的 `ezai-crownseg` 跑；它原本獨立的服務（`/toothroot/`）20
 
 ### peek abut設計
 
-給植體位置還沒有 abutment 的口掃。和「牙冠設計」共用口掃、FDI 與 margin 編輯器；margin 只能自訂。
+給植體位置還沒有 abutment 的口掃。和「牙冠設計」共用口掃、FDI 與 margin 編輯器；margin 自訂，或從掃描桿預測（見下一節）。
 
 1. 送到嘉義 5090 的正式 `/pipeline/`（`no_abutment=true`、`mode=margin_override`；2026-10-07 起，之前是測試端點 `/pipeline-noabut/`（同日拆除），
    兩邊的外壁相同，5 筆 case 驗證過）：服務在 margin 環內放虛擬支台齒再生成牙冠，
@@ -169,6 +169,24 @@ python scripts/make_implant_library.py <airdental>/client/default/airdesign/cons
 ```
 
 （約 29 MB、117 個檔。）沒有這個資料夾時，面板只能用「通用」鈦基座。
+
+### 植體的 margin：掃描桿自動預測
+
+「牙冠設計」的 PEEK abut、支台齒，第 2 步放入掃描治具（jig，裝著掃描桿的同一顎口掃，`.stl`）後，第 3 步可以選
+「掃描桿自動預測」，和牙冠的「AI 自動預測」用法一樣：先預測再手動修改，或直接按生成。
+
+1. 治具送到分派器的 `mode=scanbody`（和「掃描桿定位」分頁同一個服務）找植體平台中心和軸向，約 10 秒；同一份治具只問一次。
+   治具上有好幾支時，要選哪一支是這個 FDI。
+2. margin 在瀏覽器裡算（不到 1 秒）：`src/utils/function/implant-margin/` 的 `index.js`、`implantSite.js`、`gingivalMargin.js`、
+   `marginShaping.js`、`periodic.js` 是 airdental `workflow/AbutmentDesign/abutmentMargin/` 的原樣複製（`997d8d2ab`，只改縮排）：
+   沿植體軸找牙齦緣（畫面上的藍綠線），再照齒位沿隧道壁往下沉（紅線）。`jigMargin.js` 是 airdental 呼叫端做的事
+   （頰側方向、把線投影到口掃、什麼時候要提醒檢查）。
+3. 送出去的就是一般的自訂 margin（`margin_pts`），pipeline 沒有改。
+
+- 治具和口掃要在同一個座標系：相差超過 1 mm 就停（放錯顎、不是同一個病例），0.1–1 mm 會提醒。
+- 調算法：沉多深在 `index.js` 的 `getMarginDepths`、`marginShaping.js` 的 `SHAPE_OPTIONS`，找牙齦緣在 `gingivalMargin.js`。存檔後開著的頁面
+  會保留口掃和治具，再按一次預測就看得到差別。調好要送回 airdental。
+- `useJigMargin` 故意和元件放在同一個檔（`JigMargin.jsx`）：放在 `.js` 時，增減 hook 會讓所有開著的頁面變白。
 
 ### 單顎模式
 

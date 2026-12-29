@@ -36,11 +36,11 @@ const SideTag = ({ jaw, side }) => {
  * busy, onUpload(jaw) (an Upload beforeUpload), onUploadSorted(files), onSwap(), onRemove(jaw),
  * sorting (what the sorting is doing now, or null), sortInfo (the last sorting's browser timings),
  * scanError, ignoreOpposing / setIgnoreOpposing, noOpposing ({ message, description } shown without
- * the opposing arch), ignoreLabel (the checkbox's words).
+ * the opposing arch), ignoreLabel (the checkbox's words), children (under the two slots: an implant's jig).
  */
 const CaseSection = ({
   step, fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, prepRole, scene, busy, onUpload, onUploadSorted, onSwap,
-  onRemove, sorting, sortInfo, scanError, ignoreOpposing, setIgnoreOpposing, noOpposing, ignoreLabel,
+  onRemove, sorting, sortInfo, scanError, ignoreOpposing, setIgnoreOpposing, noOpposing, ignoreLabel, children = null,
 }) => {
   const has = { upper: scene.hasUpper, lower: scene.hasLower };
   const side = { upper: has.upper ? scene.upperSide : null, lower: has.lower ? scene.lowerSide : null };
@@ -144,6 +144,7 @@ const CaseSection = ({
       {scanSlot('upper')}
       {scanSlot('lower')}
     </div>
+    {children}
     <div className='scan-sort-row'>
       <Tooltip title='上顎、下顎的口掃互換（AI 或上傳時放錯了用）'>
         <Button size='small' onClick={onSwap} disabled={disabled || (!has.upper && !has.lower)}>⇅ 上下對調</Button>

@@ -12,6 +12,7 @@ const SOURCE_LABEL = {
   'file-edited': '上傳檔案（已修改）',
   ai: 'AI 預測',
   'ai-edited': 'AI 預測（已修改）',
+  jig: '掃描桿自動預測',
 };
 
 // The pipeline warns past 0.3 mm (MARGIN_SURFACE_WARN_MM); the same line here, so a ring
@@ -24,12 +25,13 @@ const SURFACE_WARN_MM = 0.3;
  *
  * Props: step (its number on the panel), marginSource, setMarginSource, fdi, prepJaw, hasPrepScan, busy, onPredict,
  * notice / setNotice (a one-line message about the ring, e.g. a frame warning).
- * customOnly: no AI option at all, for a case the margin model cannot read (the peek abut
- * tab, where there is no preparation to find a finish line on); `customNote` replaces it.
+ * jigPanel: a site with an implant, which the margin model cannot read (no preparation to find a
+ * finish line on). The scan body takes its place (marginSource 'jig'), and this node, JigMargin,
+ * is what it shows; `customNote` goes with 自訂 there.
  */
 const MarginSection = ({
   step = 2, marginSource, setMarginSource, fdi, prepJaw, hasPrepScan, busy, onPredict, notice, setNotice,
-  customOnly = false, customNote = null,
+  jigPanel = null, customNote = null,
 }) => {
   const editor = useMarginEditor();
   const drawing = editor.mode === 'draw';
@@ -61,24 +63,25 @@ const MarginSection = ({
     if (!hasPrepScan) return prepJaw ? `請先上傳${prepJaw === 'upper' ? '上' : '下'}顎` : '請先輸入 FDI';
     if (drawing) return `繪製中 · 已放 ${editor.controlCount} 點${editor.controlCount >= 3 ? ' · 點第一點或按 Enter 閉合' : ''}`;
     if (editor.hasRing) {
-      return `已閉合 · ${editor.controlCount} 個控制點 · 周長 ${editor.perimeter.toFixed(1)} mm · ${SOURCE_LABEL[editor.source] ?? ''}`;
+      const source = `${SOURCE_LABEL[editor.source] ?? ''}${editor.source === 'jig' && editor.edited ? '（已修改）' : ''}`;
+      return `已閉合 · ${editor.controlCount} 個控制點 · 周長 ${editor.perimeter.toFixed(1)} mm · ${source}`;
     }
     return '尚未有 margin';
   })();
 
   return <section className='panel-section'>
     <div className='section-title'><span className='step'>{step}</span>Margin</div>
-    {customOnly
-      ? customNote && <p className='panel-note'>{customNote}</p>
-      : <Segmented
-        block
-        value={marginSource}
-        onChange={setMarginSource}
-        options={[
-          { label: 'AI 自動預測', value: 'ai' },
-          { label: '自訂（繪製 / 上傳）', value: 'custom' },
-        ]}
-      />}
+    <Segmented
+      block
+      value={marginSource}
+      onChange={setMarginSource}
+      disabled={Boolean(busy)}
+      options={[
+        jigPanel ? { label: '掃描桿自動預測', value: 'jig' } : { label: 'AI 自動預測', value: 'ai' },
+        { label: '自訂（繪製 / 上傳）', value: 'custom' },
+      ]}
+    />
+    {jigPanel && marginSource === 'custom' && customNote && <p className='panel-note'>{customNote}</p>}
 
     {marginSource === 'ai' && <div className='section-body'>
       <p className='panel-note'>
@@ -90,6 +93,8 @@ const MarginSection = ({
         </Button>
       </Tooltip>
     </div>}
+
+    {jigPanel}
 
     {marginSource === 'custom' && <div className='section-body'>
       <div className='button-grid'>
