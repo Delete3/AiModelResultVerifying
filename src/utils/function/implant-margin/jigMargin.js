@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-import { detectAbutmentMargin, getMarginDepths } from './index.js';
+import { detectAbutmentMargin } from './index.js';
 
 /**
  * An implant's margin from its scan body: what airdental does around abutmentMargin (this
@@ -44,34 +44,31 @@ const lineOnScan = (points, tree) => {
   return line.getSpacedPoints(Math.round(line.getLength()) * 10);
 };
 
-/** airdental's own test for "look at this one": which parts could not follow the planned depth. Chinese reasons, or []. */
+/** airdental's own test for "look at this one": which parts could not come down as far as an even line needs. Chinese reasons, or []. */
 const checkReasons = quality => [
-  quality.belowPlatform.degrees >= 10 && `隧道太淺，${quality.belowPlatform.degrees}° 只能停在牙齦緣（離植體平台不到 1 mm）`,
-  quality.platformLimited.degrees >= 30 && `${quality.platformLimited.degrees}° 停在離植體平台 1 mm，沉不到預設深度`,
-  quality.holeLimited.degrees >= 20 && `${quality.holeLimited.degrees}° 碰到沒掃到的洞，沉不到預設深度`,
-  quality.interpolated.degrees >= 60 && `${quality.interpolated.degrees}° 找不到牙齦緣，用前後內插`,
+  quality.belowPlatform.degrees >= 10 && `隧道太淺，${quality.belowPlatform.degrees}° 只能停在洞口邊緣附近（離植體平台不到 1 mm）`,
+  quality.platformLimited.degrees >= 30 && `${quality.platformLimited.degrees}° 停在離植體平台 1 mm，壓不到平順的高度`,
+  quality.holeLimited.degrees >= 20 && `${quality.holeLimited.degrees}° 碰到沒掃到的洞，壓不到平順的高度`,
+  quality.interpolated.degrees >= 60 && `${quality.interpolated.degrees}° 找不到洞口邊緣，用前後內插`,
 ].filter(Boolean);
 
 /**
  * @param {object} params
  * @param {THREE.BufferGeometry} params.geometry the arch scan holding the implant (its tunnel, no scan body), with a boundsTree
  * @param {{ implant_position: number[], implant_axis: number[] }} params.body
- * @param {number|string} params.fdi
  * @returns {{ ring?: THREE.Vector3[], gingival?: THREE.Vector3[], quality?: object, reasons?: string[],
- *   depths: object, error?: string, elapsed: number }}
+ *   error?: string, elapsed: number }}
  */
-const marginFromScanBody = ({ geometry, body, fdi }) => {
+const marginFromScanBody = ({ geometry, body }) => {
   const started = performance.now();
   const frame = implantFrameOf(body);
-  const depths = getMarginDepths(fdi);
-  const result = detectAbutmentMargin({ geometry, ...frame, buccal: buccalDirectionOf(geometry, frame), depths });
-  if (!result.points) return { error: result.error, depths, elapsed: performance.now() - started };
+  const result = detectAbutmentMargin({ geometry, ...frame, buccal: buccalDirectionOf(geometry, frame) });
+  if (!result.points) return { error: result.error, elapsed: performance.now() - started };
   return {
     ring: lineOnScan(result.points, geometry.boundsTree),
     gingival: result.gingivalPoints,
     quality: result.quality,
     reasons: checkReasons(result.quality),
-    depths,
     elapsed: performance.now() - started,
   };
 };

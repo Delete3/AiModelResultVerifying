@@ -1,6 +1,6 @@
 // airdental 的 client/default/airdesign/workflow/AbutmentDesign/abutmentMargin/gingivalMargin.js（997d8d2ab，2026-12-19），
-// 算法原樣搬過來，只改了縮排（4 格 → 2 格）和這三行。
-// 調好之後要送回 airdental：tools/sync_airdental_geometry.py 的 reindent 可以還原成 4 格。
+// 縮排 4 格 → 2 格；eztest 2026-12-29 依 QC 改過：邊緣取在凸起來的頂上、鄰接面取乳頭斜坡內側的那一個。
+// 送回 airdental 時 tools/sync_airdental_geometry.py 的 reindent 可以還原成 4 格。
 import { sliceProfile } from './implantSite';
 import { fillCircular, lambdaForWavelength, robustSmoothCircular } from './periodic';
 
@@ -32,6 +32,9 @@ const RIM_OPTIONS = {
   steepWall: 60,
   /** 前後平均仰角至少差這麼多才算凸折 */
   minBend: 15,
+  /** 邊緣取在凸起來的頂上：從轉折中間往外走，坡度緩到 crestAngle（度）為止，最多走 crestReach（mm） */
+  crestAngle: 12,
+  crestReach: 0.4,
   /** 離軸至少這麼遠（植體平台直徑至少 3 mm；更近的是掃到的植體本身或補起來的圓頂）、最多這麼遠 */
   minRadius: 1.5,
   maxRadius: 6.0,
@@ -73,7 +76,7 @@ const RING_OPTIONS = {
   skipCost: 2,
   maxSkip: 60,
   /** 離整圈的大致走向（各方向最好的候選做強平滑）這麼遠以內不加代價（mm）；再遠的多半是鄰牙、外側牙齦或口掃邊緣 */
-  ringRadius: 0.8,
+  ringRadius: 0.4,
   ringHeight: 1.2,
   /** 大致走向的平滑：約保留到第 trendHarmonics 個諧波 */
   trendHarmonics: 2,
@@ -91,8 +94,10 @@ const GINGIVAL_OPTIONS = {
   smoothWavelength: 1.6,
   /** 殘差小於這個（mm）一律不當離群 */
   robustScale: 0.5,
-  /** 頰舌側的候選之後每再往上爬 1 mm 加的代價（鄰接面依 cos² 漸減到 0），最多算到 remainingLimit */
+  /** 候選之後每再往上爬 1 mm 加的代價，最多算到 remainingLimit；像乳頭斜坡的在鄰接面附近依 facingGain × cos² 漸減到 0
+   * （離鄰接面正中約 20° 以外都是全額：那裡的台階是隧道壁中段，不是牙齦緣） */
   remainingCost: 1.0,
+  facingGain: 8,
   remainingLimit: 1.5,
   /** 至少這個比例的方向有候選、整圈選到這個比例以上才算偵測成功 */
   minFound: 0.2,
@@ -108,6 +113,23 @@ const GINGIVAL_OPTIONS = {
  * @property {number} index 折線上的取樣點
  * @property {number} [unary] 加上整圈中位數代價後
  */
+
+/**
+ * 從凸折的中間往外走到凸起來的頂：坡度緩到 crestAngle 的第一點；一路都沒緩下來的（鄰接面的乳頭斜坡）留在走過最緩的一點
+ * @param {Float64Array} smooth 平滑後的仰角
+ * @param {number} from
+ * @param {number} reach 最多走幾個取樣點
+ * @param {number} crestAngle
+ * @returns {number}
+ */
+const crestFrom = (smooth, from, reach, crestAngle) => {
+  let best = from;
+  for (let j = from; j < smooth.length && j - from <= reach && !Number.isNaN(smooth[j]); j++) {
+    if (smooth[j] <= crestAngle) return j;
+    if (smooth[j] < smooth[best]) best = j;
+  }
+  return best;
+};
 
 /**
  * 一條剖面折線上的牙齦緣候選。
@@ -177,6 +199,7 @@ const findRimCandidates = (line, lineIndex, options) => {
     }
     const rise = h[i] - low;
     if (rise < options.minRise) continue;
+    const crest = crestFrom(smooth, i, Math.round(options.crestReach / step), options.crestAngle);
 
     // 凸折之後：又陡升、或一路以坑壁的斜度往上（隧道壁中段），還是先緩下來再爬（乳頭斜坡）
     let resume = 0, climb = 0, shelf = Infinity, run = 0, top = h[i];
@@ -191,12 +214,12 @@ const findRimCandidates = (line, lineIndex, options) => {
       top = Math.max(top, h[j]);
     }
     const midWall = resume >= options.resumeLimit || (climb >= options.climbLimit && shelf >= options.shelfAngle);
-    const papilla = !midWall && climb >= options.climbLimit;
+    const papilla = !midWall && shelf < options.shelfAngle;
     const cost = (1 - Math.min(wall - outer, options.fullBend) / options.fullBend) +
       options.wallCost * Math.max(0, options.steepWall - wall) / (options.steepWall - options.wallAngle) +
       options.riseCost * Math.max(0, options.fullRise - rise) +
-      (midWall ? options.midWallCost : papilla ? options.papillaCost : 0);
-    found.push({ r: r[i], h: h[i], cost, remaining: top - h[i], papilla, line: lineIndex, index: i });
+      (midWall ? options.midWallCost : papilla && climb >= options.climbLimit ? options.papillaCost : 0);
+    found.push({ r: r[crest], h: h[crest], cost, remaining: Math.max(0, top - h[crest]), papilla, line: lineIndex, index: crest });
   }
   // 同一條剖面上越外面（越後面）的凸折越不像牙齦緣
   found.forEach((candidate, order) => { candidate.cost += options.orderCost * order; });
@@ -323,7 +346,7 @@ const detectGingivalMargin = (site, options = {}) => {
   // 候選之後還往上爬是隧道還沒到頂（台階、外擴的漏斗），加代價；
   // 只有鄰接面像乳頭斜坡的爬升例外（牙齦緣在乳頭內側），依 cos² 從頰舌側的全額漸減到鄰接面的 0
   const candidates = theta.map(angle => {
-    const facing = Math.cos(angle) ** 2;
+    const facing = Math.min(1, gingival.facingGain * Math.cos(angle) ** 2);
     return sliceProfile(site, angle).flatMap((line, index) => findRimCandidates(line, index, rim)).map(candidate => ({
       ...candidate,
       cost: candidate.cost + gingival.remainingCost * (candidate.papilla ? facing : 1) * Math.min(candidate.remaining, gingival.remainingLimit),

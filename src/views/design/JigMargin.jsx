@@ -22,15 +22,15 @@ const FRAME_STOP_MM = 1;
 // abutmentMargin's errors.
 const FAILURE = {
   'tunnel wall not found around the implant': '植體周圍找不到牙齦隧道。口掃要是取下癒合帽、沒有裝掃描桿的那一份',
-  'gingival margin is not continuous enough': '牙齦緣斷太多段，連不成一圈',
-  'no tunnel wall below the gingival margin': '牙齦緣底下沒有掃到隧道壁',
+  'gingival margin is not continuous enough': '洞口邊緣斷太多段，連不成一圈',
+  'no tunnel wall below the gingival margin': '洞口邊緣底下沒有掃到隧道壁',
 };
 
 /** Whether a margin can be made from it: the platform is known and the library has the class (airdental's isUsableAIScanbody). */
 const isUsable = body => body.platform === 'library' && body.status !== 'unknown_class';
 
 // What the reference ring is, on the view's switch.
-const GUM_EDGE = '牙齦緣';
+const GUM_EDGE = '洞口邊緣';
 
 const nextPaint = () => new Promise(resolve => { setTimeout(resolve, 30); });
 
@@ -149,10 +149,10 @@ export const useJigMargin = ({ shown, prepJaw, fdi }) => {
       const index = choices[fdi] ?? (candidates.length === 1 ? candidates[0] : null);
       if (index == null) return fail(`治具上有 ${answer.bodies.length} 支掃描桿：先選哪一支是 FDI ${fdi}`);
 
-      onStage('沿植體軸找牙齦緣、計算 margin…');
+      onStage('沿植體軸找洞口邊緣、計算 margin…');
       await nextPaint();
       const body = answer.bodies[index];
-      const margin = marginFromScanBody({ geometry, body, fdi });
+      const margin = marginFromScanBody({ geometry, body });
       if (!margin.ring) return fail(`${FAILURE[margin.error] ?? margin.error}。請改用「自訂」手畫`);
       if (CaseScene.meshes[prepJaw] !== mesh) return '口掃已經換了';
 
@@ -165,7 +165,7 @@ export const useJigMargin = ({ shown, prepJaw, fdi }) => {
       if (look) lookDown(body);
       setReport({
         fdi: Number(fdi), body, count: answer.bodies.length, index, quality: margin.quality, reasons: margin.reasons,
-        depths: margin.depths, seconds: margin.elapsed / 1000,
+        seconds: margin.elapsed / 1000,
         distance: distance != null && distance > FRAME_WARN_MM ? distance : null,
       });
       return null;
@@ -222,7 +222,7 @@ export const JigSlot = ({ jig, disabled, onPicked }) => {
 const JigReport = ({ jig }) => {
   const { report } = jig;
   if (!report) return null;
-  const { quality, depths, body } = report;
+  const { quality, body } = report;
   const zones = [['頰側', 'buccal'], ['鄰接面', 'proximal'], ['舌側', 'lingual']];
   return <div className='jig-report'>
     <div className='jig-report-head'>
@@ -232,16 +232,16 @@ const JigReport = ({ jig }) => {
       <span className='jig-report-time'>{report.seconds.toFixed(1)} 秒</span>
     </div>
     <table>
-      <thead><tr><th>牙齦緣往下（mm）</th>{zones.map(([label]) => <th key={label}>{label}</th>)}</tr></thead>
+      <thead><tr><th>從洞口邊緣往下（mm）</th>{zones.map(([label]) => <th key={label}>{label}</th>)}</tr></thead>
       <tbody>
-        <tr><td>實際（中位數）</td>{zones.map(([label, key]) => <td key={label}>{Number.isFinite(quality.depth[key]) ? quality.depth[key].toFixed(2) : '—'}</td>)}</tr>
-        <tr><td>預設</td>{zones.map(([label, key]) => <td key={label}>{depths[key].toFixed(2)}</td>)}</tr>
+        <tr><td>最多</td>{zones.map(([label, key]) => <td key={label}>{quality.lowered[key].toFixed(2)}</td>)}</tr>
       </tbody>
     </table>
-    <div>找到牙齦緣 {Math.round(quality.gingivalConfidence * 100)}% · 離植體平台最低 {quality.minPlatformHeight.toFixed(2)} mm</div>
+    <div>凸起處往下移 {quality.loweredRange.degrees}°，其餘在邊緣上</div>
+    <div>找到洞口邊緣 {Math.round(quality.gingivalConfidence * 100)}% · 離植體平台最低 {quality.minPlatformHeight.toFixed(2)} mm</div>
     <div className='jig-legend'>
       <span><i style={{ background: '#e03131' }} />margin</span>
-      <span><i style={{ background: '#1098ad' }} />牙齦緣</span>
+      <span><i style={{ background: '#1098ad' }} />洞口邊緣</span>
       <Checkbox checked={jig.showAxes} onChange={e => jig.setShowAxes(e.target.checked)}>植體軸（橘色）</Checkbox>
       <Button size='small' onClick={() => jig.lookDown()} title='沿植體軸往下看，並收起對咬顎'>從植體上方看</Button>
     </div>
@@ -266,7 +266,7 @@ const JigReport = ({ jig }) => {
 const JigMargin = ({ jig, auto, fromJig, canPredict, busy, onPredict, fdi }) => <>
   {auto && <div className='section-body'>
     <p className='panel-note'>
-      從治具上的掃描桿找出植體位置和軸向，再沿植體軸在口掃上找牙齦緣，照齒位沉到牙齦下（airdental 的算法，不是 AI 模型）。
+      從治具上的掃描桿找出植體位置和軸向，再沿植體軸在口掃上找洞口凸起來的邊緣；不平順的地方，把凸起處沿洞壁往下移（不是 AI 模型）。要再往下沉，用第 4 步的四個齦下深度。
       {!jig.file && <b>先在第 2 步放入掃描治具（jig）。</b>}
     </p>
     {jig.bodies?.length > 1 && <div className='jig-bodies'>

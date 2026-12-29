@@ -1,6 +1,6 @@
 // airdental 的 client/default/airdesign/workflow/AbutmentDesign/abutmentMargin/index.js（997d8d2ab，2026-12-19），
-// 算法原樣搬過來，只改了縮排（4 格 → 2 格）和這三行。
-// 調好之後要送回 airdental：tools/sync_airdental_geometry.py 的 reindent 可以還原成 4 格。
+// 縮排 4 格 → 2 格；eztest 2026-12-29 依 QC 改過：margin 在洞口邊緣上，不再依齒位預設沉多深。
+// 送回 airdental 時 tools/sync_airdental_geometry.py 的 reindent 可以還原成 4 格。
 import * as THREE from 'three';
 import { makeImplantFrame, buildImplantSite } from './implantSite';
 import { detectGingivalMargin } from './gingivalMargin';
@@ -9,25 +9,11 @@ import { shapeMargin, SHAPE_OPTIONS } from './marginShaping';
 /**
  * 植體支台齒 margin 自動偵測（Bone-level 植體，取下癒合帽後的口掃）。
  *
- * 先找牙齦緣（隧道壁頂端的凸折，gingivalMargin.js），再依牙位與頰舌側沿隧道壁沉到牙齦下，
- * 整圈成形為溫和的馬鞍面（marginShaping.js）。每一點都取在口掃表面上（隧道壁），不浮空、也不在組織裡。
- * 輸出的就是預設 margin：AI 支台齒的齦下深度預設 0，只當額外微調。
- * Tissue-level 植體的 margin 在植體肩台上，不適用這套深度規則，之後要依模型庫分流。
+ * 先找牙齦緣（洞口凸起來的邊緣，gingivalMargin.js），平順的地方 margin 就在邊緣上，邊緣凸起來的地方
+ * 沿隧道壁往下移到整圈平順（marginShaping.js）。每一點都取在口掃表面上（隧道壁），不浮空、也不在組織裡。
+ * 不預設齦下深度：要再往下沉，用 AI 支台齒的四個齦下深度參數（頰、舌、近中、遠中）。
+ * Tissue-level 植體的 margin 在植體肩台上，不適用，之後要依模型庫分流。
  */
-
-/** 從牙齦緣往下的分區深度（mm） */
-const MARGIN_DEPTHS = {
-  /** 前牙美觀區（FDI 個位 1～3） */
-  anterior: { buccal: 0.9, lingual: 0.5, proximal: 0.5 },
-  /** 後牙功能區（含 FDI 45） */
-  posterior: { buccal: 0.5, lingual: 0.25, proximal: 0.25 },
-};
-
-/**
- * @param {string|number} fdi FDI 牙位（例如 '13'）
- * @returns {{ buccal: number, lingual: number, proximal: number }}
- */
-const getMarginDepths = fdi => (Number(fdi) % 10 >= 1 && Number(fdi) % 10 <= 3 ? MARGIN_DEPTHS.anterior : MARGIN_DEPTHS.posterior);
 
 /**
  * @typedef {object} AbutmentMarginResult
@@ -46,24 +32,19 @@ const getMarginDepths = fdi => (Number(fdi) % 10 >= 1 && Number(fdi) % 10 <= 3 ?
  * @param {THREE.Matrix4} [params.matrix] geometry → 世界座標
  * @param {THREE.Vector3} params.axis 植體軸（朝咬合面，世界座標）
  * @param {THREE.Vector3} params.center 植體平台中心（世界座標）
- * @param {THREE.Vector3} [params.buccal] 齒位的頰側方向（世界座標）；沒有時整圈用鄰接面深度
- * @param {{ buccal: number, lingual: number, proximal: number }} [params.depths] 分區深度（getMarginDepths）；沒有時不下沉
+ * @param {THREE.Vector3} [params.buccal] 齒位的頰側方向（世界座標）；用來分辨頰舌側和鄰接面；沒有時任取一個方向
  * @param {object} [params.options] { site, gingival, rim, ring, shape } 各階段的參數
  * @returns {AbutmentMarginResult}
  */
-const detectAbutmentMargin = ({ geometry, matrix = new THREE.Matrix4(), axis, center, buccal = null, depths = null, options = {} }) => {
+const detectAbutmentMargin = ({ geometry, matrix = new THREE.Matrix4(), axis, center, buccal = null, options = {} }) => {
   const started = Date.now();
   try {
-    const hasBuccal = !!buccal && buccal.clone().projectOnPlane(axis).lengthSq() > 1e-8;
-    const frame = makeImplantFrame(axis, center, hasBuccal ? buccal : null);
-    const zoneDepths = !depths ? { buccal: 0, lingual: 0, proximal: 0 } :
-      hasBuccal ? depths : { buccal: depths.proximal, lingual: depths.proximal, proximal: depths.proximal };
-
+    const frame = makeImplantFrame(axis, center, buccal);
     const site = buildImplantSite({ geometry, matrix, frame, options: options.site });
     const gingival = detectGingivalMargin(site, options);
     if (!gingival.margin) return { error: gingival.error, confidence: gingival.confidence, elapsed: Date.now() - started };
 
-    const shaped = shapeMargin({ site, gum: gingival.margin, depths: zoneDepths, options: options.shape });
+    const shaped = shapeMargin({ site, gum: gingival.margin, options: options.shape });
     const toWorld = ([x, y, z]) => new THREE.Vector3(x, y, z).applyMatrix4(frame.toWorld);
     const controls = shaped.local.map(toWorld);
 
@@ -85,4 +66,4 @@ const detectAbutmentMargin = ({ geometry, matrix = new THREE.Matrix4(), axis, ce
   }
 };
 
-export { MARGIN_DEPTHS, getMarginDepths, detectAbutmentMargin };
+export { detectAbutmentMargin };
