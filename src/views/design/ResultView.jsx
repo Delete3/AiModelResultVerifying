@@ -1,4 +1,5 @@
 /* eslint-disable react/prop-types -- props are documented at each component; no prop-types dependency here */
+import { Fragment } from 'react';
 import { Alert, Button, Checkbox, Collapse, Spin, Tag, Tooltip } from 'antd';
 
 import CaseScene from '../../utils/function/CaseScene';
@@ -27,30 +28,38 @@ const MODE_LABEL = {
 // built again inside the crown (2026-11-27).
 const HEIGHT_SOURCE = { natural: '自然高度', caller: '指定高度', grown: '長到鄰牙高度', crown: '在牙冠裡長' };
 const AXIS_TAG = { caller: '插入方向：指定', crown: '插入方向：往牙冠傾斜' };
+// A result's tags, in reading order. `main`: in sight on every result -- what the person reads first,
+// and anything that went wrong; the others are under 「詳細紀錄」 for a PEEK abut or a stump (`folded`).
+const entry = (key, main, node) => ({ key, main: Boolean(main), node });
+const shownTags = (entries, wanted) => entries.filter(e => e.node && wanted(e)).map(e => <Fragment key={e.key}>{e.node}</Fragment>);
+
 /** A library stump's record (manifest stump / no_abutment), as tags. */
-const libraryStumpTags = record => <>
-  <Tag color='gold'>
-    資料庫支台齒 {Number(record.height_mm).toFixed(1)} mm（{HEIGHT_SOURCE[record.height_source.split('+')[0]] ?? record.height_source}
-    {record.height_source.includes('clearance') ? '，為對咬降低' : ''}）
-  </Tag>
-  {record.antagonist_gap_mm != null && <Tag color={record.antagonist_gap_mm < (record.in_crown?.result === 'grown'
-    ? record.in_crown.wall_mm : record.clearance_mm) - 0.05 ? 'red' : 'default'}>
-    離對咬 {Number(record.antagonist_gap_mm).toFixed(2)} mm
-  </Tag>}
-  <Tag>{AXIS_TAG[record.axis_source] ?? '插入方向：自然傾斜'} {Number(record.axis_from_occlusal_deg).toFixed(1)}°</Tag>
-  {record.in_crown?.result === 'grown' && record.in_crown.turn?.twist_deg ? <Tag>
-    切端轉 {Number(record.in_crown.turn.twist_deg).toFixed(1)}°（對齊牙冠）
-  </Tag> : null}
-  {!record.in_crown && record.mesial?.source === 'contacts' && <Tag>
-    近遠心：鄰牙接觸點（比齒弓轉 {Number(record.mesial.turn_deg).toFixed(1)}°）
-  </Tag>}
-  {record.in_crown && record.in_crown.result !== 'grown' && <Tag>
-    沒在牙冠裡重長，維持 {Number(record.in_crown.height_before_mm).toFixed(1)} mm（見紀錄）
-  </Tag>}
-  <Tag>{record.cap}</Tag>
-  {record.open_margin_edges > 0 && <Tag color='red'>margin 有 {record.open_margin_edges} 條邊沒縫合</Tag>}
-  {record.cutback_failed && <Tag color='red'>cutback 沒成功，回傳的是資料庫支台齒（原因見警告）</Tag>}
-</>;
+const libraryStumpTags = record => {
+  const tooNear = record.antagonist_gap_mm != null && record.antagonist_gap_mm < (record.in_crown?.result === 'grown'
+    ? record.in_crown.wall_mm : record.clearance_mm) - 0.05;
+  return [
+    entry('height', true, <Tag color='gold'>
+      資料庫支台齒 {Number(record.height_mm).toFixed(1)} mm（{HEIGHT_SOURCE[record.height_source.split('+')[0]] ?? record.height_source}
+      {record.height_source.includes('clearance') ? '，為對咬降低' : ''}）
+    </Tag>),
+    entry('gap', true, record.antagonist_gap_mm != null && <Tag color={tooNear ? 'red' : 'default'}>
+      離對咬 {Number(record.antagonist_gap_mm).toFixed(2)} mm
+    </Tag>),
+    entry('axis', false, <Tag>{AXIS_TAG[record.axis_source] ?? '插入方向：自然傾斜'} {Number(record.axis_from_occlusal_deg).toFixed(1)}°</Tag>),
+    entry('twist', false, record.in_crown?.result === 'grown' && record.in_crown.turn?.twist_deg ? <Tag>
+      切端轉 {Number(record.in_crown.turn.twist_deg).toFixed(1)}°（對齊牙冠）
+    </Tag> : null),
+    entry('mesial', false, !record.in_crown && record.mesial?.source === 'contacts' && <Tag>
+      近遠心：鄰牙接觸點（比齒弓轉 {Number(record.mesial.turn_deg).toFixed(1)}°）
+    </Tag>),
+    entry('in-crown', false, record.in_crown && record.in_crown.result !== 'grown' && <Tag>
+      沒在牙冠裡重長，維持 {Number(record.in_crown.height_before_mm).toFixed(1)} mm（見紀錄）
+    </Tag>),
+    entry('cap', false, <Tag>{record.cap}</Tag>),
+    entry('open', true, record.open_margin_edges > 0 && <Tag color='red'>margin 有 {record.open_margin_edges} 條邊沒縫合</Tag>),
+    entry('cutback-failed', true, record.cutback_failed && <Tag color='red'>cutback 沒成功，回傳的是資料庫支台齒（原因見警告）</Tag>),
+  ];
+};
 
 /**
  * ezai-pipeline 25e8e30 (2026-12-03): the cut-back stump's axial line angles rounded -- the
@@ -67,27 +76,29 @@ const roundTag = record => {
   </Tag>;
 };
 
+/** Whether the rounding asked for was not made, or made smaller: said in sight. */
+const roundCut = record => record.round_mm > 0 && !((record.rounded?.sigma_mm ?? 0) >= record.round_mm);
+
 /** A cutback stump's record (kind 'cutback': the crown built over the library stump, cut back). */
-const cutbackTags = record => <>
-  {record.final && <Tag color='gold'>
+const cutbackTags = record => [
+  entry('cut', !record.final, record.final ? <Tag color='gold'>
     Cutback 支台齒（{record.style === 'scaled' ? '等比縮小' : '舊版'}：離牙冠至少 {record.cutback_mm} · 咬合面降 {Number(record.occlusal_mm).toFixed(2)} mm）
-  </Tag>}
-  {!record.final && <Tag color='gold'>
+  </Tag> : <Tag color='gold'>
     {record.style === 'scaled'
       ? <>Cutback 支台齒 {Number(record.height_mm).toFixed(1)} mm（等比縮小：牆 {record.cutback_mm} · 咬合面 {record.occlusal_mm} mm · 縮放 {Number(record.occlusal_scale?.[1] ?? 1).toFixed(2)} 倍{record.occlusal_scale_md === false ? '，只縮唇舌' : ''}）</>
       : record.style === 'ring'
         ? <>Cutback 支台齒 {Number(record.height_mm).toFixed(1)} mm（舊版：牆 {record.cutback_mm} · 咬合面 {record.occlusal_mm} mm）</>
         : <>Cutback 支台齒 {Number(record.height_mm).toFixed(1)} mm（{record.style}：內縮 {record.cutback_mm} mm）</>}
-  </Tag>}
-  {roundTag(record)}
-  {record.antagonist_gap_mm != null && <Tag>離對咬 {Number(record.antagonist_gap_mm).toFixed(2)} mm</Tag>}
-  <Tag color={record.axis_source === 'occlusal' ? 'orange' : 'default'}>
+  </Tag>),
+  entry('round', roundCut(record), roundTag(record)),
+  entry('gap', true, record.antagonist_gap_mm != null && <Tag>離對咬 {Number(record.antagonist_gap_mm).toFixed(2)} mm</Tag>),
+  entry('axis', record.axis_source === 'occlusal', <Tag color={record.axis_source === 'occlusal' ? 'orange' : 'default'}>
     {record.axis_source === 'occlusal' ? '插入方向：咬合方向（沿自然傾斜切不出來）'
       : record.base?.axis_source === 'caller' ? '插入方向：指定' : '插入方向：自然傾斜'} {Number(record.axis_from_occlusal_deg).toFixed(1)}°
-  </Tag>
-  {record.base && <Tag>牙冠先長在資料庫支台齒上（{Number(record.base.height_mm).toFixed(1)} mm · {record.base.cap}）</Tag>}
-  {record.open_margin_edges > 0 && <Tag color='red'>margin 有 {record.open_margin_edges} 條邊沒縫合</Tag>}
-</>;
+  </Tag>),
+  entry('base', false, record.base && <Tag>牙冠先長在資料庫支台齒上（{Number(record.base.height_mm).toFixed(1)} mm · {record.base.cap}）</Tag>),
+  entry('open', true, record.open_margin_edges > 0 && <Tag color='red'>margin 有 {record.open_margin_edges} 條邊沒縫合</Tag>),
+];
 
 const mm = value => (value == null ? '?' : Number(value).toFixed(2));
 /**
@@ -199,12 +210,13 @@ const timingBlock = result => {
 };
 
 /**
- * Step 3's output: progress while a job runs, then what came back.
+ * Step 5's output: progress while a job runs, then what came back.
  *
  * Props: running (null | 'crown' | 'margin' | 'direct'), progress, error, result,
- * onEditRing (load the ring the job used into the editor).
+ * onEditRing (load the ring the job used into the editor), folded (a PEEK abut or a stump: the tags
+ * that are not `main`, and `record`, go under 「詳細紀錄」), record (the job's own record, or null).
  */
-const ResultView = ({ running, progress, error, result, onEditRing }) => {
+const ResultView = ({ running, progress, error, result, onEditRing, folded = false, record = null }) => {
   const scene = useCaseScene();
   if (!running && !error && !result) return null;
 
@@ -224,6 +236,51 @@ const ResultView = ({ running, progress, error, result, onEditRing }) => {
   const detail = occlusalDetailOutcome(result?.manifest);
   const detailInfo = detail?.info ? Object.entries(detail.info).map(([k, v]) => `${k}=${v}`).join(' · ') : '';
 
+  const cramped = stump?.site_room_mm != null && stump.site_room_mm < 3;
+  const finish = result?.stump?.finish;
+  const tags = !result ? [] : [
+    entry('mode', false, <Tag>{result.mode === 'stump' && cutback ? '自訂 margin → 資料庫支台齒 → 牙冠 → cutback'
+      : result.mode === 'stump' && result.stumpCrown ? '自訂 margin → 資料庫支台齒 → 牙冠外壁'
+        : MODE_LABEL[result.mode] ?? result.mode}</Tag>),
+    entry('where', false, result.dispatcher && <Tooltip title={`分派器 job ${result.dispatcher.id} · route=${result.dispatcher.route}`}>
+      <Tag color='blue'>
+        在 {result.dispatcher.whereLabel} 生成{result.dispatcher.attempts > 1 ? `（第 ${result.dispatcher.attempts} 次）` : ''}
+      </Tag>
+    </Tooltip>),
+    entry('arch', result.singleArch, result.singleArch
+      ? <Tag color='orange'>單顎 · 對咬為平面替身 {standin?.height_above_margin_mm != null ? `${Number(standin.height_above_margin_mm).toFixed(1)} mm` : ''}</Tag>
+      : result.mode !== 'margin_only' && <Tag color='blue'>上下顎</Tag>),
+    entry('model', result.crownModelUsed !== result.crownModel, crownModelTag(result)),
+    entry('clearance', false, result.crownParams?.occlusal_clearance != null && <Tag>咬合間隙 {result.crownParams.occlusal_clearance} mm</Tag>),
+    ...(library ? libraryStumpTags(library) : []),
+    ...(cutback ? cutbackTags(cutback) : []),
+    entry('final-height', true, <HeightTags record={result.stump ?? stump} />),
+    entry('thickness', true, result.stumpCrown && thicknessTag(result.stump?.fit)),
+    entry('finish', finish?.tips?.faces_flipped || finish?.tips?.skipped, finishTags(finish)),
+    entry('depth', true, depthTag(result.stump ?? stump)),
+    entry('relief', true, relief > 0 && <Tag color='gold'>對咬被移開 {relief.toFixed(2)} mm</Tag>),
+    entry('virtual', true, stump && !library && !cutback && <Tag color='green'>虛擬支台齒 {Number(stump.height_mm).toFixed(1)} mm{stump.height_source === 'caller' ? '（手動）' : ''}</Tag>),
+    entry('room', cramped, stump && stump.site_room_mm != null && <Tag color={cramped ? 'red' : 'default'}>
+      牙齦到對咬 {Number(stump.site_room_mm).toFixed(1)} mm
+    </Tag>),
+    entry('shell', deliveredShell !== 'outer', stump && (deliveredShell === 'outer'
+      ? <Tag color='green'>外壁已分離</Tag>
+      : <Tag color='red'>外壁分離失敗，回傳封閉牙冠</Tag>)),
+    entry('contra', true, contra && <Tooltip title={[contra.raw, contraDetail].filter(Boolean).join(' · ')}>
+      {contra.applied
+        ? <Tag color='purple'>已參考對側牙{contra.info?.shift_mm != null ? ` · 平移 ${contra.info.shift_mm} mm` : ''}</Tag>
+        : <Tag color='default'>未參考對側牙：{contra.reason}</Tag>}
+    </Tooltip>),
+    entry('detail', detail && !detail.applied, detail && <Tooltip title={[detail.raw, detailInfo].filter(Boolean).join(' · ')}>
+      {detail.applied
+        ? <Tag color='cyan'>咬合面細節{detail.info?.method === 'texture' ? ' · 紋路'
+          : detail.info?.deepest_mm != null ? ` · 最深 ${detail.info.deepest_mm} mm` : ''}</Tag>
+        : <Tag color='default'>未補咬合面細節：{detail.reason}</Tag>}
+    </Tooltip>),
+    entry('format', false, formatTags(result.inputs)),
+  ];
+  const buttonSize = folded ? 'small' : undefined;
+
   return <div className='result-view'>
     {running && <Alert type='info' showIcon icon={<Spin size='small' />} message={progress || '處理中…'} />}
     {!running && error && <Alert
@@ -239,69 +296,24 @@ const ResultView = ({ running, progress, error, result, onEditRing }) => {
         showIcon
         message={`${result.mode === 'margin_only' ? 'Margin 已預測' : result.mode === 'stump' ? '支台齒已生成' : '牙冠已生成'} · ${result.site.label}`}
         description={<div className='result-meta'>
-          <div>
-            <Tag>{result.mode === 'stump' && cutback ? '自訂 margin → 資料庫支台齒 → 牙冠 → cutback'
-              : result.mode === 'stump' && result.stumpCrown ? '自訂 margin → 資料庫支台齒 → 牙冠外壁'
-                : MODE_LABEL[result.mode] ?? result.mode}</Tag>
-            {result.dispatcher && <Tooltip title={`分派器 job ${result.dispatcher.id} · route=${result.dispatcher.route}`}>
-              <Tag color='blue'>
-                在 {result.dispatcher.whereLabel} 生成{result.dispatcher.attempts > 1 ? `（第 ${result.dispatcher.attempts} 次）` : ''}
-              </Tag>
-            </Tooltip>}
-            {result.singleArch
-              ? <Tag color='orange'>單顎 · 對咬為平面替身 {standin?.height_above_margin_mm != null ? `${Number(standin.height_above_margin_mm).toFixed(1)} mm` : ''}</Tag>
-              : result.mode !== 'margin_only' && <Tag color='blue'>上下顎</Tag>}
-            {crownModelTag(result)}
-            {result.crownParams?.occlusal_clearance != null && <Tag>咬合間隙 {result.crownParams.occlusal_clearance} mm</Tag>}
-            {library && libraryStumpTags(library)}
-            {cutback && cutbackTags(cutback)}
-            <HeightTags record={result.stump ?? stump} />
-            {result.stumpCrown && thicknessTag(result.stump?.fit)}
-            {finishTags(result.stump?.finish)}
-            {depthTag(result.stump ?? stump)}
-            {relief > 0 && <Tag color='gold'>對咬被移開 {relief.toFixed(2)} mm</Tag>}
-            {stump && !library && !cutback && <Tag color='green'>虛擬支台齒 {Number(stump.height_mm).toFixed(1)} mm{stump.height_source === 'caller' ? '（手動）' : ''}</Tag>}
-            {stump && stump.site_room_mm != null && <Tag color={stump.site_room_mm < 3 ? 'red' : 'default'}>
-              牙齦到對咬 {Number(stump.site_room_mm).toFixed(1)} mm
-            </Tag>}
-            {stump && (deliveredShell === 'outer'
-              ? <Tag color='green'>外壁已分離</Tag>
-              : <Tag color='red'>外壁分離失敗，回傳封閉牙冠</Tag>)}
-            {contra && <Tooltip title={[contra.raw, contraDetail].filter(Boolean).join(' · ')}>
-              {contra.applied
-                ? <Tag color='purple'>已參考對側牙{contra.info?.shift_mm != null ? ` · 平移 ${contra.info.shift_mm} mm` : ''}</Tag>
-                : <Tag color='default'>未參考對側牙：{contra.reason}</Tag>}
-            </Tooltip>}
-            {detail && <Tooltip title={[detail.raw, detailInfo].filter(Boolean).join(' · ')}>
-              {detail.applied
-                ? <Tag color='cyan'>咬合面細節{detail.info?.method === 'texture' ? ' · 紋路'
-                  : detail.info?.deepest_mm != null ? ` · 最深 ${detail.info.deepest_mm} mm` : ''}</Tag>
-                : <Tag color='default'>未補咬合面細節：{detail.reason}</Tag>}
-            </Tooltip>}
-            {formatTags(result.inputs)}
-          </div>
+          <div>{shownTags(tags, tag => !folded || tag.main)}</div>
           <div className='job-id'>Job {result.jobId} · {result.totalSeconds.toFixed(1)} 秒</div>
         </div>}
       />
 
       {/* The crown's outer shell over the stump (mode=stump since 2026-11-18): on and off, and
           see-through to compare it with the stump inside, or solid to look at the crown itself. */}
-      {result.stumpCrown && scene.hasCrown && <div className='button-row'>
-        <Checkbox checked={scene.visible.crown} onChange={e => CaseScene.setVisible('crown', e.target.checked)}>
-          顯示牙冠外壁
-        </Checkbox>
+      {result.stumpCrown && scene.hasCrown && <div className='show-row'>
+        <span>顯示</span>
+        <Checkbox checked={scene.visible.crown} onChange={e => CaseScene.setVisible('crown', e.target.checked)}>牙冠外壁</Checkbox>
         <Checkbox
           checked={scene.crownTranslucent}
           disabled={!scene.visible.crown}
           onChange={e => CaseScene.setCrownTranslucent(e.target.checked)}
         >牙冠半透明</Checkbox>
-        {scene.hasStump && <Checkbox checked={scene.visible.stump} onChange={e => CaseScene.setVisible('stump', e.target.checked)}>
-          顯示支台齒
-        </Checkbox>}
+        {scene.hasStump && <Checkbox checked={scene.visible.stump} onChange={e => CaseScene.setVisible('stump', e.target.checked)}>支台齒</Checkbox>}
         {/* Step 6's abutment hides the stump when it is built (its upper part IS the stump). */}
-        {scene.hasAbutment && <Checkbox checked={scene.visible.abutment} onChange={e => CaseScene.setVisible('abutment', e.target.checked)}>
-          顯示客製化支台齒
-        </Checkbox>}
+        {scene.hasAbutment && <Checkbox checked={scene.visible.abutment} onChange={e => CaseScene.setVisible('abutment', e.target.checked)}>客製化支台齒</Checkbox>}
       </div>}
 
       {result.warnings.length > 0 && <ul className='warning-list'>
@@ -309,16 +321,16 @@ const ResultView = ({ running, progress, error, result, onEditRing }) => {
       </ul>}
 
       <div className='button-row'>
-        {result.blob && <Button type='primary' onClick={() => downloadBlob(result.blob, result.fileName)}>
+        {result.blob && <Button size={buttonSize} type='primary' onClick={() => downloadBlob(result.blob, result.fileName)}>
           {stump ? '下載牙冠外壁 PLY' : '下載牙冠 PLY'}
         </Button>}
-        {result.virtualPrep && <Button onClick={() => downloadBlob(result.virtualPrep, result.virtualPrepName)}>
+        {result.virtualPrep && <Button size={buttonSize} onClick={() => downloadBlob(result.virtualPrep, result.virtualPrepName)}>
           {cutback ? '下載 cutback 支台齒' : library ? '下載資料庫支台齒' : '下載虛擬支台齒'}
         </Button>}
-        {result.stumpMesh && <Button type='primary' onClick={() => downloadBlob(result.stumpMesh, result.stumpMeshName)}>下載支台齒 PLY</Button>}
-        {result.stumpScan && <Button onClick={() => downloadBlob(result.stumpScan, result.stumpScanName)}>下載補好的口掃 PLY</Button>}
-        {result.stumpCrown && <Button onClick={() => downloadBlob(result.stumpCrown, result.stumpCrownName)}>下載牙冠外壁 PLY</Button>}
-        {result.archive && <Button onClick={() => downloadBlob(result.archive, result.archiveName)}>下載完整結果 ZIP</Button>}
+        {result.stumpMesh && <Button size={buttonSize} type='primary' onClick={() => downloadBlob(result.stumpMesh, result.stumpMeshName)}>下載支台齒 PLY</Button>}
+        {result.stumpScan && <Button size={buttonSize} onClick={() => downloadBlob(result.stumpScan, result.stumpScanName)}>下載補好的口掃 PLY</Button>}
+        {result.stumpCrown && <Button size={buttonSize} onClick={() => downloadBlob(result.stumpCrown, result.stumpCrownName)}>下載牙冠外壁 PLY</Button>}
+        {result.archive && <Button size={buttonSize} onClick={() => downloadBlob(result.archive, result.archiveName)}>下載完整結果 ZIP</Button>}
         {result.mode === 'full' && result.marginOriginal?.length > 2 && <Button onClick={() => onEditRing(result)}>
           用這條 AI margin 修改
         </Button>}
@@ -327,7 +339,17 @@ const ResultView = ({ running, progress, error, result, onEditRing }) => {
       <Collapse
         size='small'
         className='timing-collapse'
-        items={[{ key: 't', label: '各階段時間', children: <pre className='flow-message'>{timingBlock(result)}</pre> }]}
+        items={[
+          ...(folded ? [{
+            key: 'd',
+            label: '詳細紀錄',
+            children: <>
+              <div className='result-meta'>{shownTags(tags, tag => !tag.main)}</div>
+              {record}
+            </>,
+          }] : []),
+          { key: 't', label: '各階段時間', children: <pre className='flow-message'>{timingBlock(result)}</pre> },
+        ]}
       />
     </>}
   </div>;

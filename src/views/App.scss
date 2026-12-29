@@ -701,20 +701,6 @@ $muted: #6b7280;
 }
 
 // --- peek abut: the PEEK lower part -------------------------------------------------------
-.peek-group-title {
-  margin: 6px 0 4px;
-  font-size: 12px;
-  font-weight: 600;
-  color: #434343;
-}
-
-.peek-grid label > span {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-}
-
 .peek-auto {
   font-size: 12px;
 }
@@ -750,19 +736,7 @@ $muted: #6b7280;
   color: #595959;
 }
 
-// --- 支台齒 step 6: moving the implant (useImplantAdjust.js) ----------------------------------
-.implant-toggles,
-.implant-steps,
-.implant-section {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-  margin: 4px 0 6px;
-  font-size: 12px;
-  color: #595959;
-}
-
+// --- step 6: moving the implant (ImplantAdjustBlock.jsx) -------------------------------------
 .implant-pad {
   display: grid;
   grid-template-columns: auto auto minmax(64px, 1fr) auto auto;
@@ -1328,13 +1302,6 @@ $muted: #6b7280;
   }
 }
 
-.option-radios {
-  display: flex;
-  flex-wrap: wrap;
-  row-gap: 4px;
-  margin-bottom: 10px;
-}
-
 .option-checks {
   display: flex;
   flex-wrap: wrap;
@@ -1402,5 +1369,172 @@ $muted: #6b7280;
     ol {
       margin-bottom: 6px;
     }
+  }
+}
+
+// --- 牙冠設計, PEEK abut and 支台齒: what is folded away, and one choice per line (PanelGroup.jsx) ---
+.panel-group {
+  margin-top: 8px;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+
+  // antd's own `hidden` styling does not reach plain elements inside a grid or flex child.
+  .panel-group-body[hidden] {
+    display: none;
+  }
+}
+
+.panel-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: #f8fafc;
+  font: inherit;
+  font-size: 12px;
+  color: #374151;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    background: #f1f5f9;
+  }
+
+  &:focus-visible {
+    outline: 2px solid $accent;
+    outline-offset: 1px;
+  }
+
+  .ant-tag {
+    margin: 0;
+    white-space: normal;
+  }
+}
+
+.panel-group-arrow {
+  flex: none;
+  width: 8px;
+  color: #9ca3af;
+  transition: transform 0.15s;
+
+  .panel-group.open > .panel-group-head > & {
+    transform: rotate(90deg);
+  }
+}
+
+.panel-group-summary {
+  color: $muted;
+}
+
+.panel-group-body {
+  padding: 8px 10px 10px;
+}
+
+.help-toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  color: #1677ff;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.help-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.title-extra {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 400;
+
+  .ant-checkbox-wrapper {
+    font-size: 12px;
+  }
+}
+
+.help-body {
+  margin-top: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #f8fafc;
+}
+
+.option-line {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-items: start;
+  gap: 2px 8px;
+  margin-bottom: 8px;
+  font-size: 12px;
+
+  .ant-radio-wrapper,
+  .ant-checkbox-wrapper {
+    font-size: 12px;
+  }
+
+  .ant-radio-group {
+    display: flex;
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+}
+
+.option-line-label {
+  padding-top: 2px;
+  color: #595959;
+}
+
+.option-line-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+
+  .ant-input-number {
+    width: 76px;
+  }
+}
+
+.shape-picker {
+  margin-bottom: 10px;
+}
+
+.help-body p {
+  margin: 0 0 6px;
+
+  &:last-child {
+    margin-bottom: 0;
+  }
+}
+
+.stump-live {
+  margin-top: 14px;
+}
+
+// What a stump job drew, on and off (ResultView).
+.show-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  font-size: 12px;
+  color: #595959;
+
+  .ant-checkbox-wrapper {
+    font-size: 12px;
   }
 }

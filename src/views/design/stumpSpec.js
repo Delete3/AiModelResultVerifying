@@ -36,7 +36,7 @@ const DEFAULT_SHOULDER = { virtual: 0.8, library: 0.6 };
 const CLEARANCE_RANGE = [0.5, 3.0];
 // no_abutment's library stump and the cutback's base keep their natural height, lowered to this.
 const DEFAULT_CLEARANCE = 1.0;
-// mode=stump's library stump on a `finish` target grows to this.
+// mode=stump's library stump grows to this, on every pipeline since 2026-12-02.
 const GROW_CLEARANCE = 1.5;
 // scaled (2026-11-13): ring's shoulder and walls, the crown's own occlusal form scaled in plan into
 // the stump's top; ring (2026-10-14): walls and occlusal (along the axis) from the ring. Always sent
@@ -111,11 +111,6 @@ const LEAN_MODES = [
   { value: 'off', label: '不傾斜' },
 ];
 
-// outputs: the stump and the crown's outer wall over it (the service's default), or the stump alone.
-const OUTPUT_MODES = [
-  { value: 'crown', label: '支台齒＋牙冠外壁（預設）' },
-  { value: 'alone', label: '只有支台齒' },
-];
 // stump_twist: left out (auto: anteriors on, posteriors off), true or false.
 const TWIST_MODES = [
   { value: 'auto', label: '預設（前牙轉、後牙不轉）' },
@@ -167,7 +162,7 @@ const withShape = (spec, shape) => (family(shape) === family(spec.shape)
 const isLibrary = spec => family(spec.shape) === 'library';
 const axisOk = spec => spec.axis.every(Number.isFinite) && Math.hypot(...spec.axis) > 1e-6;
 
-/** The clearance the service keeps when none is sent. `grow`: mode=stump on a `finish` target. */
+/** The clearance the service keeps when none is sent. `grow`: mode=stump. */
 const defaultClearance = (spec, grow) => (grow && spec.shape === 'library' ? GROW_CLEARANCE : DEFAULT_CLEARANCE);
 
 /** The insertion axis that will be sent ([x, y, z], the scans' frame), or null for the natural lean. */
@@ -287,7 +282,7 @@ const noAbutmentOption = (spec, { finish = false, anterior = false, round = fals
 
 export {
   CROWN_TOP_RANGE, CROWN_WALL_RANGE, DEFAULT_CROWN_TOP, DEFAULT_CROWN_WALL, HEIGHT_REFS, LEAN_MODES,
-  MESIAL_MODES, OUTPUT_MODES, TWIST_MODES, isAlone,
+  MESIAL_MODES, TWIST_MODES, isAlone,
   AXIS_SOURCE, CLEARANCE_RANGE, CUTBACK_RANGE, CUTBACK_STYLES, DEFAULT_CLEARANCE, DEFAULT_CUTBACK, DEFAULT_LINGUAL_MIN,
   DEFAULT_OCCLUSAL, DEFAULT_SHOULDER, DEFAULT_TIP_RADIUS, DEFAULT_TIP_RADIUS_ANTERIOR_CUTBACK, DEPTH_RANGE, GINGIVAL_SIDES,
   GROW_CLEARANCE, HEIGHT, cutbackHeight,

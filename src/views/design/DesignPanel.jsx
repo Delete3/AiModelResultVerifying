@@ -28,6 +28,7 @@ import CrownOptions from './CrownOptions';
 import CrownsResultView from './CrownsResultView';
 import describeFailure from './describeFailure';
 import MarginSection from './MarginSection';
+import { PanelGroup } from './PanelGroup';
 import ResultView from './ResultView';
 import ScanAiSection from './ScanAiSection';
 import StumpOptions from './StumpOptions';
@@ -35,7 +36,7 @@ import StumpLiveSection from './StumpLiveSection';
 import StumpRecord from './StumpRecord';
 import targetWith from './targetWith';
 import {
-  AXIS_SOURCE, SHAPE_LABEL, STYLE_NAME, cutbackStyleFor, defaultRound, depthLabel, initialSpec, isLibrary, noAbutmentOption, sentAxis, sentDepth,
+  AXIS_SOURCE, SHAPE_LABEL, STYLE_NAME, cutbackStyleFor, defaultRound, depthLabel, initialSpec, isAlone, isLibrary, noAbutmentOption, sentAxis, sentDepth,
   specBlockers, stumpOption,
 } from './stumpSpec';
 import useLowerBuild from './useLowerBuild';
@@ -742,7 +743,8 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
 
   const manyLabel = fdiScope === 'ai' ? '生成牙冠（AI 判齒位）' : `生成 ${fdiList.length || ''} 顆牙冠`;
 
-  const stumpOptions = shapes => <StumpOptions
+  const stumpOptions = (title, shapes) => <StumpOptions
+    title={title}
     spec={spec}
     setSpec={setSpec}
     shapes={shapes}
@@ -759,13 +761,24 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
     byHeight={byHeight}
   />;
 
+  // The crown's options folded away under PEEK abut and 支台齒: their line says what will be sent.
+  const crownSummary = [
+    model ? `${model.label}${prepJaw && !model.teeth.includes(Number(fdi) % 10) ? `（FDI ${fdi} 會用 v3）` : ''}` : '模型不指定',
+    useOcclusalDetail && '咬合面細節',
+    useContralateral && '參考對側牙',
+    useClearance != null && `咬合間隙 ${useClearance} mm`,
+  ].filter(Boolean).join(' · ');
+  const foldedCrownOptions = (title, note) => <PanelGroup id='crown-options' title={title} summary={crownSummary}>
+    {crownOptions(note)}
+  </PanelGroup>;
+
   const stumpKind = product === 'stump'
     ? (stumpSpec.shape === 'cutback'
-      ? `Cutback（${STYLE_NAME[cutbackStyleFor(stumpSpec, anterior)]}）：資料庫支台齒 → 牙冠 → 往內縮`
+      ? `Cutback（${STYLE_NAME[cutbackStyleFor(stumpSpec, anterior)]}）`
         + (!round ? '' : (stumpSpec.roundMode ?? 'new') === 'old' ? ' · 軸面不圓潤（改之前）'
           : ` · 軸面圓潤 σ ${stumpSpec.roundMm ?? defaultRound(anterior)}`)
         + (byHeight && stumpSpec.heightMode === 'manual' ? ` · 高度 ${stumpSpec.height} mm` : '')
-      : 'EZCAD 支台齒資料庫')
+      : `${SHAPE_LABEL[stumpSpec.shape]}${isAlone(stumpSpec) ? ' · 不生成牙冠外壁' : ''}`)
     : null;
 
   return <div className='design-panel'>
@@ -883,17 +896,13 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
         {crownOptions(null)}
       </>}
       {product === 'peek' && <>
-        <div className='sub-title'>牙冠底下的支台齒</div>
-        {stumpOptions(['library', 'virtual', 'cutback'])}
-        <div className='sub-title'>牙冠</div>
-        {crownOptions(null)}
+        {stumpOptions('牙冠底下的支台齒', ['library', 'virtual', 'cutback'])}
+        {foldedCrownOptions('牙冠選項', null)}
       </>}
       {product === 'stump' && <>
-        {stumpOptions(['library', 'cutback'])}
-        {stumpSpec.shape === 'cutback' && <>
-          <div className='sub-title'>Cutback 用的牙冠</div>
-          {crownOptions('切成支台齒之前，先在資料庫支台齒上生成的那顆牙冠。')}
-        </>}
+        {stumpOptions('形狀與尺寸', ['library', 'cutback'])}
+        {stumpSpec.shape === 'cutback'
+          && foldedCrownOptions('Cutback 用的牙冠', '切成支台齒之前，先在資料庫支台齒上生成的那顆牙冠。')}
       </>}
     </section>
 
@@ -917,14 +926,8 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
           {manyUnlabelled && <Tag>inputs.scans</Tag>}
           {manyStop && <Tag>on_uncertain=stop</Tag>}
         </>}
-        {product === 'peek' && <>
-          <Tag>自訂 margin（mode=margin_override）</Tag>
-          <Tag color='green'>no_abutment · {SHAPE_LABEL[peekSpec.shape]}</Tag>
-        </>}
-        {product === 'stump' && <>
-          <Tag>自訂 margin（mode=stump）</Tag>
-          <Tag color='gold'>{stumpKind}</Tag>
-        </>}
+        {product === 'peek' && <Tag color='green'>{SHAPE_LABEL[peekSpec.shape]}</Tag>}
+        {product === 'stump' && <Tag color='gold'>{stumpKind}</Tag>}
         {axisSpec && axisSpec.axisMode !== 'natural' && <Tag color='purple'>插入方向：{AXIS_SOURCE[axisSpec.axisMode]}</Tag>}
         {depthToSend && <Tag color='cyan'>齦下 {depthLabel(depthToSend)} mm</Tag>}
         {finish && <Tag color='volcano'>測試版 pipeline</Tag>}
@@ -933,8 +936,6 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
         {(manyScope ? occlusalDetail && site.occlusalDetail : useOcclusalDetail) && <Tag color='cyan'>咬合面細節</Tag>}
         {model && <Tag color='geekblue'>{model.label}</Tag>}
         {useClearance != null && <Tag>咬合間隙 {useClearance} mm</Tag>}
-        {product === 'peek' && peekEnabled && <Tag color='gold'>PEEK 下半部：瀏覽器</Tag>}
-        {product === 'stump' && abutEnabled && <Tag color='blue'>客製化支台齒：瀏覽器</Tag>}
       </div>
       <Button
         type='primary'
@@ -953,8 +954,9 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
       {manyScope
         ? <CrownsResultView running={running} progress={progress} error={error} result={crownsResult} siteLabel={site.label}
           onUseSites={fdis => { setFdiScope('list'); setFdiList(fdis); }} />
-        : <ResultView running={running} progress={progress} error={error} result={result} onEditRing={editResultRing} />}
-      {product === 'stump' && !running && <StumpRecord record={result?.stump ?? null} />}
+        : <ResultView running={running} progress={progress} error={error} result={result} onEditRing={editResultRing}
+          folded={product !== 'crown'}
+          record={product === 'stump' ? <StumpRecord record={result?.stump ?? null} /> : null} />}
       {product === 'stump' && !running && result && <StumpLiveSection
         result={result}
         live={stumpLive}
@@ -976,9 +978,8 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
       state={peekBuild.state}
       busy={peekBuild.busy}
       error={peekBuild.error}
-      hasShell={peekBuild.hasJob}
+      hasJob={peekBuild.hasJob}
       onRebuild={peekBuild.rebuild}
-      onCaptureView={capturePeekView}
       jobAxis={result?.noAbutment?.insertion_axis_original ?? null}
       result={result}
       running={running}
@@ -996,9 +997,8 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
       state={abutBuild.state}
       busy={abutBuild.busy}
       error={abutBuild.error}
-      hasStump={abutBuild.hasJob}
+      hasJob={abutBuild.hasJob}
       onRebuild={abutBuild.rebuild}
-      onCaptureView={captureAbutView}
       jobAxis={result?.stump?.insertion_axis_original ?? null}
       result={result}
       running={running}

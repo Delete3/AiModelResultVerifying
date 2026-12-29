@@ -4,6 +4,7 @@ import { Alert, Button, Checkbox, Radio, Segmented, Slider, Spin, Tag, Tooltip }
 
 import { downloadBlob } from '../../utils/tool/useStores';
 import HeightTags from './HeightTags';
+import { HelpTitle, OptionLine, PanelGroup } from './PanelGroup';
 import {
   CROWN_TOP_RANGE, CROWN_WALL_RANGE, CUTBACK_RANGE, DEFAULT_CROWN_TOP, DEFAULT_CROWN_WALL, DEFAULT_CUTBACK,
   DEFAULT_LINGUAL_MIN, DEFAULT_OCCLUSAL, DEFAULT_SHOULDER, DEFAULT_TIP_RADIUS, DEFAULT_TIP_RADIUS_ANTERIOR_CUTBACK,
@@ -76,6 +77,12 @@ const clamp = (value, [lo, hi]) => Math.min(hi, Math.max(lo, Number(value)));
 const IN_CROWN_LIMIT = {
   crown_top: '到了牙冠頂端下的目標', max: '8 mm 上限', thin: '再高唇舌厚度會太薄', walls: '側壁離牙冠太近',
   folds: '會翻面', undercut: '會有倒凹', table: '咬合面離牙冠太近', caller: '指定高度',
+};
+// The options folded under 「更多調整」, as its line names the ones changed since the job.
+const MORE_NAME = {
+  cutback_style: '樣式', cutback_round_mm: '圓潤', stump_crown_top_mm: '牙冠頂端留', stump_crown_wall_mm: '側壁最薄',
+  stump_lean: '傾斜', stump_twist: '轉切端', stump_tip_radius_mm: '尖端圓角', stump_shoulder: '肩台做法',
+  stump_shoulder_radius_mm: '肩台內角', stump_lingual: '前牙舌側', lingual_crown_min_mm: '舌側最薄', stump_smooth: '修平順',
 };
 const AUTO_MODES = [
   { value: 'auto', label: '預設' },
@@ -182,30 +189,33 @@ const StumpLiveSection = ({ result, live, anterior, onBuilt, onRestore }) => {
       tooltip={{ formatter: v => `${v} mm` }}
     />
   </div>;
-  const radios = (field, label, choices) => <Radio.Group
-    key={field}
-    className='option-radios'
-    value={value(field)}
-    onChange={e => change({ [field]: e.target.value })}
-    disabled={!ready}
-    options={choices.map(([v, l]) => ({ value: v, label: `${label}：${l}` }))}
-  />;
-  const autoRadios = (field, label) => <Radio.Group
-    key={field}
-    className='option-radios'
-    value={boolMode(options[field])}
-    onChange={e => change({ [field]: e.target.value === 'auto' ? null : e.target.value === 'on' })}
-    disabled={!ready}
-    options={AUTO_MODES.map(m => ({ value: m.value, label: `${label}：${m.label}` }))}
-  />;
+  const radios = (field, label, choices) => <OptionLine key={field} label={label}>
+    <Radio.Group
+      value={value(field)}
+      onChange={e => change({ [field]: e.target.value })}
+      disabled={!ready}
+      options={choices.map(([v, l]) => ({ value: v, label: l }))}
+    />
+  </OptionLine>;
+  const autoRadios = (field, label) => <OptionLine key={field} label={label}>
+    <Radio.Group
+      value={boolMode(options[field])}
+      onChange={e => change({ [field]: e.target.value === 'auto' ? null : e.target.value === 'on' })}
+      disabled={!ready}
+      options={AUTO_MODES}
+    />
+  </OptionLine>;
 
   const heightManual = options.stump_height_mm != null;
   const band = value('stump_shoulder') === 'band';
   const build = live.last;
   // What the stump on screen was built with: the last build's record, or the job's.
   const shown = build?.record?.stump ?? record;
+  const asked = fromJob(requested);
+  const moreChanged = Object.keys(MORE_NAME)
+    .filter(field => (options[field] ?? null) !== (asked[field] ?? null)).map(field => MORE_NAME[field]);
 
-  // How the last build went: under the height where there is one, else after the options.
+  // How the last build went: under the options in sight.
   const status = <>
     {live.error && <Alert
       className='section-alert'
@@ -222,33 +232,27 @@ const StumpLiveSection = ({ result, live, anterior, onBuilt, onRestore }) => {
   </>;
 
   return <div className='stump-live'>
-    <div className='sub-title'>{server ? '調整支台齒（主機重建）' : '即時調整支台齒（瀏覽器重算，測試版）'}</div>
-    {session.status === 'none' && <p className='panel-note'>這個結果不能即時調整：{session.why}。</p>}
-    {session.status === 'failed' && <Alert type='error' showIcon message='重算模組載入失敗' description={session.why} />}
-    {session.status === 'opening' && <div className='panel-note'><Spin size='small' /> 載入中…</div>}
-
-    {ready && <>
-      {server && <p className='panel-note'>
+    <HelpTitle
+      title={server ? '調整支台齒（主機重建，不重跑 AI）' : '調整支台齒（瀏覽器重算，測試版）'}
+      extra={build && <Button size='small' type='link' onClick={restore}>回到 AI 的結果</Button>}
+    >
+      {ready && (server ? <>
         放開拉桿後，主機用同一顆牙冠重建支台齒（主機算約 1 秒，加上傳檔約 2–6 秒），不重跑 AI、牙冠不變。第 6 步的客製化支台齒跟著重建。
         {byHeight ? '高度和咬合面內縮是同一件事的兩種說法：動一個，另一個改成服務算出來的值。' : ''}
         插入方向、離對咬、齦下深度會改到牙冠，要回第 4 步重送。
-      </p>}
-      {!server && <p className='panel-note'>
+      </> : <>
         在這個瀏覽器裡用 WASM 重算（和給 airdental 前端的 dist/ 同一份），不送工單、牙冠不變；同一組數值的結果和服務算的相同
         {kind === 'cutback' ? '（cutback 局部可能差到約 0.003 mm：瀏覽器拿到的牙冠是 float32）' : ''}。
         第 6 步的客製化支台齒跟著重建。插入方向、離對咬、高度依據、齦下深度會改到牙冠，要回第 4 步重送。
         {' '}已載入：{kind === 'cutback' ? 'cutback' : '資料庫支台齒（在牙冠裡長）'}
         {session.simd ? ' · SIMD' : ' · 無 SIMD'} · 開啟 {Math.round(session.ms)} ms。
-      </p>}
-      {!server && <div className='button-row'>
-        <Segmented
-          size='small'
-          value={mode}
-          onChange={setMode}
-          options={[{ value: 'drag', label: '拖曳時重算' }, { value: 'release', label: '放開才重算' }]}
-        />
-      </div>}
+      </>)}
+    </HelpTitle>
+    {session.status === 'none' && <p className='panel-note'>這個結果不能即時調整：{session.why}。</p>}
+    {session.status === 'failed' && <Alert type='error' showIcon message='重算模組載入失敗' description={session.why} />}
+    {session.status === 'opening' && <div className='panel-note'><Spin size='small' /> 載入中…</div>}
 
+    {ready && <>
       {byHeight && <>
         {slider('stump_height_mm', '支台齒高度', cutbackHeight(anterior).range, 0.1, 2, {
           value: shown?.final?.height_mm, note: live.busy ? '計算中' : '照咬合面內縮算出來的',
@@ -261,50 +265,69 @@ const StumpLiveSection = ({ result, live, anterior, onBuilt, onRestore }) => {
           value: shown?.cutback_mm, note: live.busy ? '計算中' : options.stump_height_mm != null ? '跟著高度' : 'AI 用的',
           drops: { stump_height_mm: null },
         })}
-        {status}
       </>}
-      {slider('stump_shoulder_mm', '肩台寬', SHOULDER_RANGE)}
-      {kind === 'cutback' && <>
-        {radios('cutback_style', '樣式', [['scaled', '等比縮小'], ['ring', '舊版']])}
-        {!byHeight && slider('cutback_mm', '軸面內縮', CUTBACK_RANGE)}
-        {!byHeight && slider('cutback_occlusal_mm', '咬合面內縮', OCCLUSAL_RANGE)}
-        {slider('cutback_round_mm', '軸面圓潤 σ', ROUND_RANGE)}
+      {kind === 'cutback' && !byHeight && <>
+        {slider('cutback_occlusal_mm', '咬合面內縮', OCCLUSAL_RANGE)}
+        {slider('cutback_mm', '軸面內縮', CUTBACK_RANGE)}
       </>}
       {kind === 'library' && <>
-        <Radio.Group
-          className='option-radios'
-          value={heightManual ? 'manual' : 'auto'}
-          onChange={e => change({
-            stump_height_mm: e.target.value === 'manual'
-              ? Number(clamp(record?.height_mm ?? HEIGHT.library.initial, HEIGHT.library.range).toFixed(1)) : null,
-          })}
-          disabled={!ready}
-          options={[{ value: 'auto', label: '高度：在牙冠裡自動長' }, { value: 'manual', label: '指定高度' }]}
-        />
+        <OptionLine label='高度'>
+          <Radio.Group
+            value={heightManual ? 'manual' : 'auto'}
+            onChange={e => change({
+              stump_height_mm: e.target.value === 'manual'
+                ? Number(clamp(record?.height_mm ?? HEIGHT.library.initial, HEIGHT.library.range).toFixed(1)) : null,
+            })}
+            disabled={!ready}
+            options={[{ value: 'auto', label: '自動（在牙冠裡長）' }, { value: 'manual', label: '指定' }]}
+          />
+        </OptionLine>
         {heightManual && slider('stump_height_mm', '高度', HEIGHT.library.range, 0.1, 1)}
-        {slider('stump_crown_top_mm', '牙冠頂端留', CROWN_TOP_RANGE)}
-        {slider('stump_crown_wall_mm', '牙冠側壁最薄', CROWN_WALL_RANGE)}
-        {autoRadios('stump_lean', '跟著牙冠傾斜')}
-        {autoRadios('stump_twist', '跟著牙冠轉切端')}
       </>}
-      {slider('stump_tip_radius_mm', '尖端最小圓角半徑', TIP_RADIUS_RANGE)}
-      {radios('stump_shoulder', '肩台', [['band', '重建成一圈（預設）'], ['as_built', '照原樣']])}
-      {band && slider('stump_shoulder_radius_mm', '肩台內角圓角', SHOULDER_RADIUS_RANGE)}
-      {anterior && radios('stump_lingual', '前牙舌側', [['straight', '拉直（預設）'], ['as_built', '照原樣']])}
-      {anterior && value('stump_lingual') === 'straight' && slider('lingual_crown_min_mm', '舌側牙冠最薄', LINGUAL_MIN_RANGE)}
-      <Checkbox
-        checked={value('stump_smooth') !== false}
-        onChange={e => change({ stump_smooth: e.target.checked ? null : false })}
-        disabled={!ready}
-      >最後整顆修平順（預設）</Checkbox>
+      {slider('stump_shoulder_mm', '肩台寬', SHOULDER_RANGE)}
+      {status}
 
-      {!byHeight && status}
-      <div className='button-row'>
-        <Button size='small' onClick={restore} disabled={!build}>回到 AI 的結果</Button>
-        <Button size='small' onClick={() => downloadBlob(build.blob, `stump_live_FDI${result.manifest?.fdi ?? ''}_${result.jobId}.ply`)} disabled={!build}>
-          下載重算的支台齒 PLY
+      <PanelGroup
+        id='stump-live-more'
+        title='更多調整'
+        summary={moreChanged.length ? null : '和 AI 的結果相同'}
+        changed={moreChanged}
+      >
+        {kind === 'cutback' && <>
+          {radios('cutback_style', '樣式', [['scaled', '等比縮小'], ['ring', '舊版']])}
+          {slider('cutback_round_mm', '軸面圓潤 σ', ROUND_RANGE)}
+        </>}
+        {kind === 'library' && <>
+          {slider('stump_crown_top_mm', '牙冠頂端留', CROWN_TOP_RANGE)}
+          {slider('stump_crown_wall_mm', '牙冠側壁最薄', CROWN_WALL_RANGE)}
+          {autoRadios('stump_lean', '跟牙冠傾斜')}
+          {autoRadios('stump_twist', '跟牙冠轉')}
+        </>}
+        {slider('stump_tip_radius_mm', '尖端最小圓角半徑', TIP_RADIUS_RANGE)}
+        {radios('stump_shoulder', '肩台', [['band', '重建成一圈（預設）'], ['as_built', '照原樣']])}
+        {band && slider('stump_shoulder_radius_mm', '肩台內角圓角', SHOULDER_RADIUS_RANGE)}
+        {anterior && radios('stump_lingual', '前牙舌側', [['straight', '拉直（預設）'], ['as_built', '照原樣']])}
+        {anterior && value('stump_lingual') === 'straight' && slider('lingual_crown_min_mm', '舌側牙冠最薄', LINGUAL_MIN_RANGE)}
+        <Checkbox
+          checked={value('stump_smooth') !== false}
+          onChange={e => change({ stump_smooth: e.target.checked ? null : false })}
+          disabled={!ready}
+        >最後整顆修平順（預設）</Checkbox>
+        {!server && <OptionLine label='重算時機'>
+          <Segmented
+            size='small'
+            value={mode}
+            onChange={setMode}
+            options={[{ value: 'drag', label: '拖曳時' }, { value: 'release', label: '放開才算' }]}
+          />
+        </OptionLine>}
+      </PanelGroup>
+
+      {build && <div className='button-row'>
+        <Button size='small' onClick={() => downloadBlob(build.blob, `stump_live_FDI${result.manifest?.fdi ?? ''}_${result.jobId}.ply`)}>
+          下載調整後的支台齒 PLY
         </Button>
-      </div>
+      </div>}
     </>}
   </div>;
 };
