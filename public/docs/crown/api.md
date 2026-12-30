@@ -113,7 +113,7 @@
 | POST | `/v2/jobs` | 建立 job（JSON） | 202，job 狀態 |
 | GET | `/v2/jobs/{id}?wait=20` | job 狀態；有變或 `wait` 秒到了才回（最多 25） | 200 |
 | DELETE | `/v2/jobs/{id}` | 取消還在跑的 job、刪除做完的結果 | 204 |
-| GET | `/v2/status` | 連線檢查、各服務的佇列 | 200 |
+| GET | `/v2/status` | 連線檢查、各服務收不收單、自己的筆數 | 200 |
 
 ## 建立 job
 
