@@ -8,7 +8,7 @@ import { HelpTitle, OptionLine, PanelGroup } from './PanelGroup';
 import {
   CROWN_TOP_RANGE, CROWN_WALL_RANGE, CUTBACK_RANGE, DEFAULT_CROWN_TOP, DEFAULT_CROWN_WALL, DEFAULT_CUTBACK,
   DEFAULT_LINGUAL_MIN, DEFAULT_OCCLUSAL, DEFAULT_SHOULDER, DEFAULT_TIP_RADIUS, DEFAULT_TIP_RADIUS_ANTERIOR_CUTBACK,
-  HEIGHT, cutbackHeight, LINGUAL_MIN_RANGE, OCCLUSAL_RANGE, ROUND_RANGE, SHOULDER_RANGE, TIP_RADIUS_RANGE, defaultRound,
+  HEIGHT, cutbackHeight, topHeight, LINGUAL_MIN_RANGE, OCCLUSAL_RANGE, ROUND_RANGE, SHOULDER_RANGE, TIP_RADIUS_RANGE, defaultRound,
 } from './stumpSpec';
 
 // The options built again here, by the service's request names (stump-wasm/README.md 〈Options〉).
@@ -124,7 +124,8 @@ const buildTags = (build, before, server) => {
  * same as the service would for those options; the crown does not change. A cutback from a target
  * flagged `stumpHeight` (every production one) is built again on the service instead (rebuild_from, on
  * release), and there it has a height slider: the height and the occlusal reduction are one choice, so
- * moving either lets go of the other, which then shows what the build found. Each build goes on screen
+ * moving either lets go of the other, which then shows what the build found. From a pipeline that
+ * measures the top from the highest points (the record's `height_from`), so for both stumps. Each build goes on screen
  * (onBuilt) in place of the job's stump, and step 6 follows it; 「回到 AI 的結果」 puts the job's back
  * (onRestore).
  *
@@ -150,7 +151,9 @@ const StumpLiveSection = ({ result, live, anterior, onBuilt, onRestore }) => {
   const ready = session.status === 'ready';
   const kind = session.kind;
   const server = Boolean(session.server);
-  const byHeight = server && kind === 'cutback';
+  // Both stumps' top from the crown's or the margin's highest point (a target flagged `stumpTop`).
+  const byTop = server && record?.height_from === 'margin_top';
+  const byHeight = server && kind === 'cutback' && !byTop;
 
   const send = next => {
     const sent = clean(next);
@@ -238,7 +241,7 @@ const StumpLiveSection = ({ result, live, anterior, onBuilt, onRestore }) => {
     >
       {ready && (server ? <>
         放開拉桿後，主機用同一顆牙冠重建支台齒（主機算約 1 秒，加上傳檔約 2–6 秒），不重跑 AI、牙冠不變。第 6 步的客製化支台齒跟著重建。
-        {byHeight ? '高度和咬合面內縮是同一件事的兩種說法：動一個，另一個改成服務算出來的值。' : ''}
+        {byTop ? '兩個高度是同一件事的兩種量法：動一個，另一個改成服務算出來的值。' : byHeight ? '高度和咬合面內縮是同一件事的兩種說法：動一個，另一個改成服務算出來的值。' : ''}
         插入方向、離對咬、齦下深度會改到牙冠，要回第 4 步重送。
       </> : <>
         在這個瀏覽器裡用 WASM 重算（和給 airdental 前端的 dist/ 同一份），不送工單、牙冠不變；同一組數值的結果和服務算的相同
@@ -253,6 +256,20 @@ const StumpLiveSection = ({ result, live, anterior, onBuilt, onRestore }) => {
     {session.status === 'opening' && <div className='panel-note'><Spin size='small' /> 載入中…</div>}
 
     {ready && <>
+      {byTop && <>
+        {slider('cutback_occlusal_mm', '頂端在牙冠最高點下', OCCLUSAL_RANGE, 0.05, 2, {
+          value: shown?.final?.below_crown_top_mm, note: live.busy ? '計算中' : options.stump_height_mm != null ? '照高度算出來的' : 'AI 用的',
+          drops: { stump_height_mm: null, stump_crown_top_mm: null },
+        })}
+        {slider('stump_height_mm', '頂端在 margin 最高點上', topHeight(anterior).range, 0.1, 2, {
+          value: shown?.final?.height_above_margin_top_mm, note: live.busy ? '計算中' : options.cutback_occlusal_mm != null ? '照牙冠頂算出來的' : 'AI 用的',
+          drops: { cutback_occlusal_mm: null, stump_crown_top_mm: null, ...(kind === 'cutback' ? { cutback_mm: null } : {}) },
+        })}
+        {kind === 'cutback' && anterior && slider('cutback_mm', '軸面內縮（牙冠至少留）', CUTBACK_RANGE, 0.05, 2, {
+          value: shown?.cutback_mm, note: live.busy ? '計算中' : options.stump_height_mm != null || options.cutback_occlusal_mm != null ? '跟著高度' : 'AI 用的',
+          drops: { stump_height_mm: null },
+        })}
+      </>}
       {byHeight && <>
         {slider('stump_height_mm', '支台齒高度', cutbackHeight(anterior).range, 0.1, 2, {
           value: shown?.final?.height_mm, note: live.busy ? '計算中' : '照咬合面內縮算出來的',
@@ -266,11 +283,11 @@ const StumpLiveSection = ({ result, live, anterior, onBuilt, onRestore }) => {
           drops: { stump_height_mm: null },
         })}
       </>}
-      {kind === 'cutback' && !byHeight && <>
+      {kind === 'cutback' && !byHeight && !byTop && <>
         {slider('cutback_occlusal_mm', '咬合面內縮', OCCLUSAL_RANGE)}
         {slider('cutback_mm', '軸面內縮', CUTBACK_RANGE)}
       </>}
-      {kind === 'library' && <>
+      {kind === 'library' && !byTop && <>
         <OptionLine label='高度'>
           <Radio.Group
             value={heightManual ? 'manual' : 'auto'}
@@ -298,7 +315,8 @@ const StumpLiveSection = ({ result, live, anterior, onBuilt, onRestore }) => {
           {slider('cutback_round_mm', '軸面圓潤 σ', ROUND_RANGE)}
         </>}
         {kind === 'library' && <>
-          {slider('stump_crown_top_mm', '牙冠頂端留', CROWN_TOP_RANGE)}
+          {slider('stump_crown_top_mm', '牙冠頂端留', CROWN_TOP_RANGE, 0.05, 2,
+            byTop ? { note: 'AI 用的', drops: { cutback_occlusal_mm: null, stump_height_mm: null } } : null)}
           {slider('stump_crown_wall_mm', '牙冠側壁最薄', CROWN_WALL_RANGE)}
           {autoRadios('stump_lean', '跟牙冠傾斜')}
           {autoRadios('stump_twist', '跟牙冠轉')}

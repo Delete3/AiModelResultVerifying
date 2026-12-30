@@ -37,7 +37,7 @@ import StumpLiveSection from './StumpLiveSection';
 import StumpRecord from './StumpRecord';
 import targetWith from './targetWith';
 import {
-  AXIS_SOURCE, SHAPE_LABEL, STYLE_NAME, cutbackStyleFor, defaultRound, depthLabel, initialSpec, isAlone, isLibrary, noAbutmentOption, sentAxis, sentDepth,
+  AXIS_SOURCE, SHAPE_LABEL, STYLE_NAME, cutbackStyleFor, defaultRound, depthLabel, initialSpec, isAlone, isLibrary, isUnderCrown, noAbutmentOption, sentAxis, sentDepth,
   specBlockers, stumpOption,
 } from './stumpSpec';
 import useLowerBuild from './useLowerBuild';
@@ -241,6 +241,8 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
   const round = Boolean(site.cutbackRound);
   // ... and a cutback by its height (feature/stump-height; the production targets since 2026-12-23).
   const byHeight = Boolean(site.stumpHeight);
+  // ... and 「支台齒」's top from the crown's or the margin's highest point (the test target, 2026-12-30).
+  const top = Boolean(site.stumpTop) && product === 'stump';
   // A crown takes the AI margin or a custom one. A site with no abutment has no finish line for the
   // margin model to find: there the scan body on a jig gives it ('jig'), or a person draws it.
   const marginMode = product === 'crown' ? marginSource : implantMargin;
@@ -634,7 +636,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
         marginPts: ring ? formatMarginPts(ring, fdi) : null,
         singleArch,
         noAbutment: forProduct === 'peek' ? noAbutmentOption(peekSpec, { finish, anterior, round, byHeight }) : null,
-        stump: forProduct === 'stump' ? stumpOption(stumpSpec, { finish, anterior, round, byHeight }) : null,
+        stump: forProduct === 'stump' ? stumpOption(stumpSpec, { finish, anterior, round, byHeight, top: Boolean(site.stumpTop) }) : null,
         contralateral: useContralateral,
         // A margin prediction builds no crown, so none of these is sent with it.
         crownModel: !predicting && model ? crownModel : null,
@@ -794,6 +796,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
     anterior={anterior}
     round={round}
     byHeight={byHeight}
+    top={top}
   />;
 
   // The crown's options folded away under PEEK abut and 支台齒: their line says what will be sent.
@@ -807,13 +810,15 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
     {crownOptions(note)}
   </PanelGroup>;
 
+  const topKind = !top ? '' : isUnderCrown(stumpSpec, top) ? ` · 牙冠最高點下 ${stumpSpec.occlusalMm} mm`
+    : stumpSpec.heightMode === 'manual' ? ` · margin 最高點上 ${stumpSpec.height} mm` : '';
   const stumpKind = product === 'stump'
     ? (stumpSpec.shape === 'cutback'
       ? `Cutback（${STYLE_NAME[cutbackStyleFor(stumpSpec, anterior)]}）`
         + (!round ? '' : (stumpSpec.roundMode ?? 'new') === 'old' ? ' · 軸面不圓潤（改之前）'
           : ` · 軸面圓潤 σ ${stumpSpec.roundMm ?? defaultRound(anterior)}`)
-        + (byHeight && stumpSpec.heightMode === 'manual' ? ` · 高度 ${stumpSpec.height} mm` : '')
-      : `${SHAPE_LABEL[stumpSpec.shape]}${isAlone(stumpSpec) ? ' · 不生成牙冠外壁' : ''}`)
+        + (top ? topKind : byHeight && stumpSpec.heightMode === 'manual' ? ` · 高度 ${stumpSpec.height} mm` : '')
+      : `${SHAPE_LABEL[stumpSpec.shape]}${topKind}${isAlone(stumpSpec) ? ' · 不回傳牙冠外壁' : ''}`)
     : null;
 
   return <div className='design-panel'>

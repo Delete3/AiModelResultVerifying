@@ -241,14 +241,17 @@ const PIPELINE_TARGETS = {
     abutmentFinish: true,
     cutbackRound: true,
   },
-  // TEMPORARY (2026-12-22): the test endpoint a cut-back stump's height was tried on (ezai2
-  // /pipeline/stump-height/; the same proxy and the same `configuredAs` as the one above). In
-  // production since 2026-12-23: the same pipeline as 'rtx5090'. Remove it when the endpoint comes
-  // down.
+  // TEMPORARY (2026-12-30): the test endpoint for where a stump's top stands (ezai2
+  // /pipeline/stump-height/, ezai-pipeline feature/stump-top; the same proxy and the same
+  // `configuredAs` as the one above). `stumpTop: true` marks it: with mode=stump, both stumps take
+  // stump_height_mm over the margin's HIGHEST point (production: over its mean height) and
+  // cutback_occlusal_mm as how far the finished top stands under the crown's highest point
+  // (production: a cutback's only, the reduction it is cut with), and both are built again there
+  // (rebuild_from). When production has it, flag those targets and remove this one.
   rtx5090_stumph: {
     base: '/api/pipeline-rtx5090/stump-height',
     label: '5090 · 支台齒高度測試',
-    hint: '嘉義 · 12-23 已上正式，和「5090 ezai2」相同',
+    hint: '嘉義 · 高度從 margin 最高點量、資料庫也能從牙冠頂量',
     remote: true,
     configuredAs: 'rtx5090',
     singleArch: true,
@@ -262,6 +265,7 @@ const PIPELINE_TARGETS = {
     abutmentFinish: true,
     cutbackRound: true,
     stumpHeight: true,
+    stumpTop: true,
   },
 };
 
@@ -634,9 +638,10 @@ const readJobArchive = async (archiveData, {
     stumpCrown: stumpCrown ? new Blob([stumpCrown], { type: 'model/ply' }) : null,
     stumpCrownName: `crown_over_stump_FDI${fdi}.ply`,
     stumpRebuild,
-    // A cutback from a target flagged `stumpHeight` only: the stump built again there for other options.
+    // A cutback from a target flagged `stumpHeight`, either stump from one flagged `stumpTop`: built
+    // again there for other options.
     // Carried by the job, so that no page needs an export an older copy of this file has not got.
-    rebuildStump: site.stumpHeight && stumpRebuild?.kind === 'cutback'
+    rebuildStump: stumpRebuild && (site.stumpTop || (site.stumpHeight && stumpRebuild.kind === 'cutback'))
       ? options => rebuildStump({ site, archive: new Blob([archiveData], { type: 'application/zip' }), uploaded, fdi, options }) : null,
     stump: manifest.stump ?? null,
     rotation: alignment?.rotation_matrix ?? null,
@@ -832,6 +837,10 @@ const appendGingivalDepth = (form, depth) => {
  * `stump.heightMm` / `noAbutment.stumpHeightMm`: the finished stump's height,
  * the margin's mean height to its top along the insertion axis. The record says how it came out
  * (`final`) and how near the height asked (`height_asked`).
+ *
+ * A target flagged `stumpTop` (the test endpoint, 2026-12-30) takes with mode=stump, for either
+ * stump, one of `stump.heightMm` (over the margin's highest point there) and
+ * `stump.cutbackOcclusalMm` (under the crown's highest point); the record has `occlusal_asked` too.
  */
 const runPipelineJob = async ({
   upperStl,
@@ -899,6 +908,9 @@ const runPipelineJob = async ({
     || (noAbutment?.stumpShape === 'cutback' && noAbutment.stumpHeightMm != null)) && !site.stumpHeight) {
     throw new Error(`${site.label} 的 cutback 支台齒還不能指定高度`);
   }
+  if (stump && stump.shape !== 'cutback' && stump.cutbackOcclusalMm != null && !site.stumpTop) {
+    throw new Error(`${site.label} 的資料庫支台齒還不能從牙冠最高點指定高度`);
+  }
   // Each scan goes out under its REAL extension, because that is all the service reads the
   // format from: until 2026-09-18 this sent everything as <jaw>.stl, so a PLY uploaded here
   // was parsed as STL and the job died at its first stage.
@@ -960,11 +972,11 @@ const runPipelineJob = async ({
     if (stump.shoulderMm != null) form.append('stump_shoulder_mm', String(stump.shoulderMm));
     if (stump.clearanceMm != null) form.append('stump_clearance_mm', String(stump.clearanceMm));
     if (stump.insertionAxis) form.append('insertion_axis', stump.insertionAxis.join(','));
+    if (stump.cutbackOcclusalMm != null) form.append('cutback_occlusal_mm', String(stump.cutbackOcclusalMm));
     if (stump.shape === 'cutback') {
       form.append('stump_shape', 'cutback');
       if (stump.cutbackStyle) form.append('cutback_style', stump.cutbackStyle);
       if (stump.cutbackMm != null) form.append('cutback_mm', String(stump.cutbackMm));
-      if (stump.cutbackOcclusalMm != null) form.append('cutback_occlusal_mm', String(stump.cutbackOcclusalMm));
       if (stump.cutbackRoundMm != null) form.append('cutback_round_mm', String(stump.cutbackRoundMm));
       if (stump.cutbackJunctionMm != null) form.append('cutback_junction_mm', String(stump.cutbackJunctionMm));
       if (stump.cutbackBlendMm != null) form.append('cutback_blend_mm', String(stump.cutbackBlendMm));

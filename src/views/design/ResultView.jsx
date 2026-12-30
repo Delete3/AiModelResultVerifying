@@ -82,7 +82,7 @@ const roundCut = record => record.round_mm > 0 && !((record.rounded?.sigma_mm ??
 /** A cutback stump's record (kind 'cutback': the crown built over the library stump, cut back). */
 const cutbackTags = record => [
   entry('cut', !record.final, record.final ? <Tag color='gold'>
-    Cutback 支台齒（{record.style === 'scaled' ? '等比縮小' : '舊版'}：離牙冠至少 {record.cutback_mm} · 咬合面降 {Number(record.occlusal_mm).toFixed(2)} mm）
+    Cutback 支台齒（{record.style === 'scaled' ? '等比縮小' : '舊版'}：離牙冠至少 {record.cutback_mm} · 咬合面切 {Number(record.occlusal_cut_mm ?? record.occlusal_mm).toFixed(2)} mm）
   </Tag> : <Tag color='gold'>
     {record.style === 'scaled'
       ? <>Cutback 支台齒 {Number(record.height_mm).toFixed(1)} mm（等比縮小：牆 {record.cutback_mm} · 咬合面 {record.occlusal_mm} mm · 縮放 {Number(record.occlusal_scale?.[1] ?? 1).toFixed(2)} 倍{record.occlusal_scale_md === false ? '，只縮唇舌' : ''}）</>

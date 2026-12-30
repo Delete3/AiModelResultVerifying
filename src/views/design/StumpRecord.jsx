@@ -74,8 +74,9 @@ const finishLines = record => {
 /** feature/stump-height (2026-12-22): how tall the stump came out, and the height asked. */
 const finalLine = record => {
   if (!record.final) return '';
-  const a = record.height_asked;
+  const a = record.height_asked ?? record.occlusal_asked;
   return `修整後高度 ${record.final.height_mm} mm（margin 平均起）· ${record.final.height_above_margin_top_mm} mm（margin 最高點起）`
+    + (record.final.below_crown_top_mm != null ? ` · 牙冠最高點下 ${record.final.below_crown_top_mm} mm` : '')
     + (a ? ` · 要求 ${a.asked_mm} mm，差 ${a.off_mm} mm（切 ${a.cuts} 次、修整 ${a.finished_times} 次）` : '');
 };
 
@@ -90,9 +91,9 @@ const StumpRecord = ({ record }) => {
   if (!record) return null;
   const lines = record.kind === 'cutback' ? [
     record.style === 'scaled'
-      ? `Cutback（等比縮小）：軸面 ${record.cutback_mm} mm · 咬合面 ${record.occlusal_mm} mm · 肩台 ${record.shoulder_mm} mm · 軸面傾斜 ${record.taper_deg}°（體素 ${record.voxel_mm} mm）`
+      ? `Cutback（等比縮小）：軸面 ${record.cutback_mm} mm · 咬合面切 ${record.occlusal_cut_mm ?? record.occlusal_mm} mm · 肩台 ${record.shoulder_mm} mm · 軸面傾斜 ${record.taper_deg}°（體素 ${record.voxel_mm} mm）`
       : record.style === 'ring'
-        ? `Cutback（舊版）：軸面 ${record.cutback_mm} mm · 咬合面 ${record.occlusal_mm} mm · 肩台 ${record.shoulder_mm} mm · 軸面傾斜 ${record.taper_deg}°（體素 ${record.voxel_mm} mm）`
+        ? `Cutback（舊版）：軸面 ${record.cutback_mm} mm · 咬合面切 ${record.occlusal_cut_mm ?? record.occlusal_mm} mm · 肩台 ${record.shoulder_mm} mm · 軸面傾斜 ${record.taper_deg}°（體素 ${record.voxel_mm} mm）`
         : `Cutback（${record.style}）：內縮 ${record.cutback_mm} mm · 肩台 ${record.shoulder_mm ?? '—'} mm（體素 ${record.voxel_mm} mm）`,
     record.style === 'scaled' ? `咬合面縮放：${formatScale(record.occlusal_scale)}${record.occlusal_scale_md === false ? '（前牙：只縮唇舌、近遠心不縮，切端兩角跟著牙冠）' : '（牙冠外形對肩台內緣，只縮平面、不縮高度）'}` : '',
     roundLine(record),

@@ -11,7 +11,8 @@ import createStumpServer from './stumpServer';
  * stump_rebuild.json (every production pipeline since 2026-12-10) and crown.ply.
  * A job that carries `rebuildStump` (a cutback, on a target flagged `stumpHeight`) is built again on
  * the service instead: this WASM's cutback is older than the pipelines' (2026-12-23) and would not
- * give the same stump. A library stump is the same in both.
+ * give the same stump. A library stump is the same in both, except on a target flagged `stumpTop`
+ * (2026-12-30), whose service takes options this WASM does not: built again there too.
  *
  * Returns { session, last, busy, error, open(job), build(options), forget(), close() }:
  * - session: null (no job), { status: 'none', why } (this job cannot be adjusted),

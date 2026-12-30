@@ -31,6 +31,9 @@ const HEIGHT = {
 // A cut-back stump's own height, on a target flagged `stumpHeight` (ezai-pipeline
 // cutback_stump.height_range): an anterior's (FDI x1-x3) stands taller.
 const cutbackHeight = anterior => (anterior ? { range: [1.5, 12.0], initial: 6.0 } : HEIGHT.library);
+// Either stump's top over the margin's highest point, on a target flagged `stumpTop` (ezai-pipeline
+// cutback_stump.top_height_range).
+const topHeight = anterior => (anterior ? { range: [0.5, 12.0], initial: 5.0 } : { range: [0.5, 8.0], initial: 3.0 });
 const SHOULDER_RANGE = [0.3, 1.5];
 const DEFAULT_SHOULDER = { virtual: 0.8, library: 0.6 };
 const CLEARANCE_RANGE = [0.5, 3.0];
@@ -129,7 +132,7 @@ const AXIS_SOURCE = { natural: '自然傾斜', view: '目前視角', manual: '�
 
 const initialSpec = shape => ({
   shape,
-  heightMode: 'auto',
+  heightMode: 'auto', // 'manual': height; 'crown' (a target flagged `stumpTop`): occlusalMm under the crown's top
   height: HEIGHT[family(shape)].initial,
   shoulder: DEFAULT_SHOULDER[family(shape)],
   clearance: null, // null: the service's default (defaultClearance)
@@ -160,6 +163,11 @@ const withShape = (spec, shape) => (family(shape) === family(spec.shape)
   : { ...spec, shape, height: HEIGHT[family(shape)].initial, shoulder: DEFAULT_SHOULDER[family(shape)] });
 
 const isLibrary = spec => family(spec.shape) === 'library';
+
+/** The height mode as the target can take it: 'crown' only with `top` (flagged `stumpTop`, mode=stump). */
+const heightModeOf = (spec, top = false) => (spec.heightMode === 'crown' && !top ? 'auto' : spec.heightMode);
+/** The top placed under the crown's highest point. */
+const isUnderCrown = (spec, top = false) => isLibrary(spec) && heightModeOf(spec, top) === 'crown';
 const axisOk = spec => spec.axis.every(Number.isFinite) && Math.hypot(...spec.axis) > 1e-6;
 
 /** The clearance the service keeps when none is sent. `grow`: mode=stump. */
@@ -192,21 +200,25 @@ const specBlockers = spec => {
 // target is flagged `cutbackRound` (cutback_round_mm). `byHeight`: the target is flagged
 // `stumpHeight` (2026-12-22), where a cut-back stump takes a height -- its own, finished -- in place
 // of the occlusal reduction. cutback_mm does nothing there on a posterior, and on an anterior sent a
-// height it would hold the stump lower than it could be: not sent.
-const libraryFields = (spec, anterior, round = false, byHeight = false) => {
+// height it would hold the stump lower than it could be: not sent. `top`: the target is flagged
+// `stumpTop` (2026-12-30): one of the height and the distance under the crown's top, for both shapes;
+// that distance is sent whatever it is, the default being another thing (cut by 1.8, not measured).
+const libraryFields = (spec, anterior, round = false, byHeight = false, top = false) => {
   const cutback = spec.shape === 'cutback';
   const style = cutbackStyleFor(spec, anterior);
   const heightSent = (!cutback || byHeight) && spec.heightMode === 'manual';
+  const underCrown = isUnderCrown(spec, top);
   const wallSent = !byHeight || (anterior && !heightSent);
   return {
     height: heightSent ? spec.height : null,
     shoulder: spec.shoulder !== DEFAULT_SHOULDER.library ? spec.shoulder : null,
     clearance: spec.clearance != null && !cutback ? spec.clearance : null,
     axis: sentAxis(spec),
+    underCrown: underCrown ? spec.occlusalMm : null,
     cutback: cutback ? {
       cutbackStyle: style,
       cutbackMm: wallSent && spec.cutbackMm !== DEFAULT_CUTBACK[style] ? spec.cutbackMm : null,
-      cutbackOcclusalMm: !heightSent && spec.occlusalMm !== DEFAULT_OCCLUSAL ? spec.occlusalMm : null,
+      cutbackOcclusalMm: !top && !heightSent && spec.occlusalMm !== DEFAULT_OCCLUSAL ? spec.occlusalMm : null,
       cutbackRoundMm: round ? sentRound(spec, anterior) : null,
     } : null,
   };
@@ -218,15 +230,17 @@ const isAlone = spec => spec.shape === 'library' && spec.output === 'alone';
 /**
  * The height from the crown (library shape only); each null for the service's own. A sent axis is
  * never tilted, but may be turned about (twist). Without a crown (alone) the service grows the
- * stump to the antagonist and takes none of the crown's options.
+ * stump to the antagonist and takes none of the crown's options -- unless its top is placed under the
+ * crown's (`top`), for which the service builds one all the same.
  */
-const inCrownFields = spec => {
+const inCrownFields = (spec, top = false) => {
   if (spec.shape !== 'library') return {};
-  const alone = isAlone(spec);
-  const crown = !alone && (spec.heightRef ?? 'crown') === 'crown';
+  const underCrown = isUnderCrown(spec, top);
+  const alone = isAlone(spec) && !underCrown;
+  const crown = underCrown || (!alone && (spec.heightRef ?? 'crown') === 'crown');
   return {
     heightRef: crown || alone ? null : spec.heightRef,
-    crownTopMm: crown && spec.crownTop !== DEFAULT_CROWN_TOP ? spec.crownTop : null,
+    crownTopMm: crown && !underCrown && spec.crownTop !== DEFAULT_CROWN_TOP ? spec.crownTop : null,
     crownWallMm: crown && spec.crownWall !== DEFAULT_CROWN_WALL ? spec.crownWall : null,
     lean: crown && spec.lean !== 'auto' && sentAxis(spec) == null ? spec.lean === 'on' : null,
     twist: crown && (spec.twist ?? 'auto') !== 'auto' ? spec.twist === 'on' : null,
@@ -237,10 +251,10 @@ const inCrownFields = spec => {
 /**
  * runPipelineJob's `stump` (mode=stump). `finish`: the target is flagged `abutmentFinish`;
  * `anterior`: FDI x1-x3 (the cutback style, the tips' radius and the rounding follow it);
- * `round`: the target is flagged `cutbackRound`; `byHeight`: `stumpHeight`.
+ * `round`: the target is flagged `cutbackRound`; `byHeight`: `stumpHeight`; `top`: `stumpTop`.
  */
-const stumpOption = (spec, { finish = false, anterior = false, round = false, byHeight = false } = {}) => {
-  const f = libraryFields(spec, anterior, round, byHeight);
+const stumpOption = (spec, { finish = false, anterior = false, round = false, byHeight = false, top = false } = {}) => {
+  const f = libraryFields(spec, anterior, round, byHeight, top);
   return {
     heightMm: f.height,
     shoulderMm: f.shoulder,
@@ -248,12 +262,13 @@ const stumpOption = (spec, { finish = false, anterior = false, round = false, by
     insertionAxis: f.axis,
     outputs: isAlone(spec) ? 'stump' : null,
     ...(f.cutback ? { shape: 'cutback', ...f.cutback } : {}),
+    ...(f.underCrown != null ? { cutbackOcclusalMm: f.underCrown } : {}),
     ...(finish ? {
       gingivalDepth: sentDepth(spec),
       tipRadiusMm: spec.tipRadius,
       lingual: spec.lingual !== 'straight' ? spec.lingual : null,
       lingualCrownMinMm: spec.lingual === 'straight' && spec.lingualMin !== DEFAULT_LINGUAL_MIN ? spec.lingualMin : null,
-      ...inCrownFields(spec),
+      ...inCrownFields(spec, top),
     } : {}),
   };
 };
@@ -285,7 +300,7 @@ export {
   MESIAL_MODES, TWIST_MODES, isAlone,
   AXIS_SOURCE, CLEARANCE_RANGE, CUTBACK_RANGE, CUTBACK_STYLES, DEFAULT_CLEARANCE, DEFAULT_CUTBACK, DEFAULT_LINGUAL_MIN,
   DEFAULT_OCCLUSAL, DEFAULT_SHOULDER, DEFAULT_TIP_RADIUS, DEFAULT_TIP_RADIUS_ANTERIOR_CUTBACK, DEPTH_RANGE, GINGIVAL_SIDES,
-  GROW_CLEARANCE, HEIGHT, cutbackHeight,
+  GROW_CLEARANCE, HEIGHT, cutbackHeight, heightModeOf, isUnderCrown, topHeight,
   LINGUAL_MIN_RANGE, LINGUAL_STYLES, NO_DEPTH, OCCLUSAL_RANGE, SHAPE_LABEL, SHOULDER_RANGE, STYLE_NAME, TIP_RADIUS_RANGE,
   DEFAULT_ROUND_ANTERIOR, ROUND_MODES, ROUND_RANGE, defaultRound, sentRound,
   cutbackStyleFor, defaultClearance, defaultTipRadius, depthLabel, family, initialSpec, isLibrary, noAbutmentOption, sentAxis, sentDepth, specBlockers,
