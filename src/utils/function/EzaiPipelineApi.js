@@ -223,36 +223,11 @@ const PIPELINE_TARGETS = {
   // endpoint (mode=stump, stump_shape); both boxes' production pipelines took it
   // (ezai-pipeline f01a7a7). Since 2026-11-18 crowns, PEEK abut and stumps are one tab (牙冠設計)
   // with one choice of target.
-  //
-  // TEMPORARY (2026-11-25): the custom abutment as QC asked, ezai-pipeline main 6db64f4 +
-  // feature/abutment-qc on the Chiayi box (ezai2 /pipeline/abutment-qc/, a test container calling
-  // that box's production jaw, margin and crown); since 2026-12-09 feature/stump-pyo3 there: the
-  // stump built by the front end's Rust core, and stump_rebuild.json in the archive for 即時調整
-  // (StumpLiveSection.jsx). `abutmentFinish: true` marks it: gingival_depth_*
-  // (mode=stump and no_abutment), stump_tip_radius_mm, stump_lingual and lingual_crown_min_mm
-  // (mode=stump, library and cutback), and mode=stump's library stump grown to 1.5 mm off the
-  // antagonist rather than its natural height. Reached through the '/api/pipeline-rtx5090' proxy,
-  // whose rewrite turns '/api/pipeline-rtx5090/abutment-qc/…' into '/pipeline/abutment-qc/…' -- so
-  // no new proxy key and no restart of Vite -- and `configuredAs` reads that proxy's entry in
-  // /api/viewer-config. Last in this list, so targetWith never picks it for an option a production
-  // target has. Remove it when the endpoint comes down. `cutbackRound: true` (2026-12-03,
-  // ezai-pipeline 25e8e30): cutback_round_mm, a cut-back stump's axial line angles rounded.
-  rtx5090_abutqc: {
-    base: '/api/pipeline-rtx5090/abutment-qc',
-    label: '5090 · 支台齒 QC 測試',
-    hint: '嘉義 · 測試版：齦下、高度、尖端、前牙舌側；支台齒可即時調整（Rust）',
-    remote: true,
-    configuredAs: 'rtx5090',
-    singleArch: true,
-    formats: TRI_FORMATS,
-    noAbutment: true,
-    contralateral: true,
-    crownModels: ['v4'],
-    occlusalDetail: true,
-    libraryStump: true,
-    abutmentFinish: true,
-    cutbackRound: true,
-  },
+  // 'rtx5090_abutqc' (/pipeline/abutment-qc/, 2026-11-25 to 2026-12-30) was the custom abutment's
+  // test endpoint: Gingival Depth, tips, the anterior lingual, the cutback's rounding, the stump by
+  // the front end's Rust core. All of it is in production (ezai-pipeline main) since 2026-12-10, but
+  // no production target is flagged `abutmentFinish` or `cutbackRound`, so the panel does not offer
+  // those fields; flag the targets to bring them back.
 };
 
 /** FDI x1-x3: the teeth the contralateral option is for. */
@@ -427,7 +402,7 @@ const STAGE_LABELS = {
   stump: '長出支台齒',
   crown: '牙冠',
   cutback: '牙冠往內縮（cutback）',
-  // feature/abutment-qc (2026-11-25), the 「支台齒 QC 測試」 target only so far
+  // feature/abutment-qc (2026-11-25), a target flagged `abutmentFinish` only (none now)
   finish: '修整支台齒（前牙舌側、尖端）',
   gingival_depth: 'margin 往齦下',
   packaging: '打包',

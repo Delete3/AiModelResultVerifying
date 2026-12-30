@@ -232,7 +232,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
   const hasPrep = Boolean(prepJaw && has[prepJaw]);
   const hasOpposing = Boolean(opposingJaw && has[opposingJaw]);
   const singleArch = hasPrep && (!hasOpposing || ignoreOpposing);
-  // A target on another's proxy (`configuredAs`, the abutment QC test endpoint) is reachable when that one is.
+  // A target on another's proxy (`configuredAs`) is reachable when that one is.
   const configKey = key => PIPELINE_TARGETS[key]?.configuredAs ?? key;
   const targetConfigured = viewerConfig?.targets?.[configKey(target)] ?? true;
   // feature/abutment-qc's options: Gingival Depth, tips, anterior lingual (PIPELINE_TARGETS).
