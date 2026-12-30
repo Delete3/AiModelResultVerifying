@@ -29,6 +29,10 @@ const PEEK_CHOICE_DEFAULTS = {
 // Everything the PEEK lower part is built from. null in a placement value is "auto": an
 // estimate from the scan (implantPlacement.js).
 const PEEK_DEFAULTS = { ...PLACEMENT_DEFAULTS, ...GENERIC_DEFAULTS, ...TISSUE_DEFAULTS, ...PEEK_CHOICE_DEFAULTS };
+// The custom abutment's (「支台齒」 step 6): the same, but its side is made straight, or a little in,
+// by itself (smoothLoft.js AUTO_INSET_MM; QC 2026-12-29, user 2026-12-30). radial_mm is where the
+// slider starts when that is switched off: about what QC chose by hand.
+const ABUTMENT_DEFAULTS = { ...PEEK_DEFAULTS, auto_inset: true, radial_mm: -0.3 };
 const PEEK_RANGES = { ...PLACEMENT_RANGES, ...GENERIC_RANGES, ...TISSUE_RANGES };
 
 // The library part picked when the library is there and nothing has been picked yet.
@@ -49,4 +53,4 @@ const pickLibraryPart = (index, wanted) => {
   return { system: system.name, type: type.name, subtype: type.subtypes[0].name };
 };
 
-export { DEFAULT_LIBRARY_PART, PEEK_DEFAULTS, PEEK_RANGES, pickLibraryPart };
+export { ABUTMENT_DEFAULTS, DEFAULT_LIBRARY_PART, PEEK_DEFAULTS, PEEK_RANGES, pickLibraryPart };

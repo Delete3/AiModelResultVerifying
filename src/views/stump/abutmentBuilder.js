@@ -110,7 +110,7 @@ class AbutmentBuilder {
   }
 
   /**
-   * @param {object} params peekParams.js's PEEK_DEFAULTS with the user's changes
+   * @param {object} params peekParams.js's ABUTMENT_DEFAULTS with the user's changes
    * @param {{ system: string, type: string, subtype: string }|null} library a library part,
    *   or null for the generic base
    * @returns {Promise<object>} buildPeekLower's result plus placement and timings; or { error, ... }
@@ -142,7 +142,8 @@ class AbutmentBuilder {
       implant,
       interfaceGeometry: base.interface,
       tibaseGeometry: base.tibase,
-      tissue: { radial_mm: params.radial_mm, bone_avoid_mm: params.bone_avoid_mm },
+      // the automatic inset stands by itself here: the slider is the manual offset, for when it is off
+      tissue: { radial_mm: params.auto_inset ? 0 : params.radial_mm, bone_avoid_mm: params.bone_avoid_mm, auto_inset: params.auto_inset },
       wallInterfaceGeometry,
       smoothFrom: 'rim',
     });
@@ -161,6 +162,7 @@ class AbutmentBuilder {
       tibase: out.tibase,
       record: { ...out.record, chimney_wall_mm: chimney },
       baseLabel: base.label,
+      autoInset: Boolean(params.auto_inset),
       cavity: generic ? params.cavity : true,
       generic,
     };

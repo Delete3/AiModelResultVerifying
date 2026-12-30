@@ -48,7 +48,8 @@ import { extractBoundaryLoops, toIndexedPositionGeometry, validateOpenShell } fr
  * stump: along the shoulder it would flare out first), to the interface, the end free or along
  * the wall as above; the rows, the fading margin and the interface rim as above; no waist fill
  * (there is no wall above the margin to fill up to). An inward offset bends the whole profile in
- * from the rim, one curve, not an S (inwardShare).
+ * from the rim, one curve, not an S (inwardShare). With param.autoInset each side goes in by itself
+ * as far as makes it straight (AUTO_INSET_MM), and the uniform offset counts from there.
  *
  * smoothEmergenceRows: the same profiles as fromRim from a ring of column tops the caller gives
  * (AIrDesign's custom abutment, which builds its stump, margin plane and screw channel itself),
@@ -166,6 +167,18 @@ const offsetShare = (u, freeEnd) => (freeEnd && u > 0.5
  */
 const inwardShare = (u, freeEnd) => (freeEnd ? u * (1 - u) * (2 - u) / 0.375 : 8 * u * (1 - u) * (1 - u));
 const INWARD_END = { free: -1 / 0.375, collar: 16 };
+/**
+ * The automatic inset (param.autoInset, a stump's rim only). Leaving the rim down the axis, the
+ * profile bulges out over the straight line to the interface, the more the wider the rim is than
+ * the interface: 0.88 mm out at mid-height on a lower first molar with the old default, 0.5 out
+ * (QC 2026-12-29: make it straight, or a little in). So each column goes in by its own bulge at
+ * mid-height, and by this much at least -- what QC's two came to by hand, 0.3 and 0.4 -- within
+ * inwardShare's limits; param.tissueOffsets' mean is added to it. On 24 teeth the side is off the
+ * straight line by 0.17 mm at most (0.3 in all round: 0.41, on the wide molars). Up a bone
+ * avoidance collar both ends are upright and the profile crosses its chord at mid-height, so
+ * there it is this much, all round.
+ */
+const AUTO_INSET_MM = 0.3;
 /** The record says so when a column goes in less than asked by more than this (mm). */
 const INWARD_SHORT_MM = 0.05;
 /**
@@ -1845,9 +1858,10 @@ const loftColumns = ({ columnJ, angles, jTangents, marginAt, fromRim, axis, impl
     ? Math.max(...bottomTangentAt.map((direction, c) => THREE.MathUtils.radToDeg(direction.angleTo(wallAt[c]))))
     : 0;
 
-  // Each column's radial offset: the same all round, but an inward one on a stump's rim goes no
-  // further than its profile allows (see inwardShare).
-  const inward = fromRim && radialOffset < 0;
+  // Each column's radial offset: the same all round, but on a stump's rim an inward one goes no
+  // further than its profile allows (see inwardShare), and with autoInset each has its own.
+  const auto = fromRim && Boolean(param?.autoInset);
+  const inward = auto || (fromRim && radialOffset < 0);
   let offsetAt = angles.map(() => radialOffset);
   if (inward) {
     const across = new THREE.Vector3();
@@ -1859,7 +1873,10 @@ const loftColumns = ({ columnJ, angles, jTangents, marginAt, fromRim, axis, impl
         + 2 * smoothDerivative[c].dot(across) * spans[c][1] + 4 * end;
       return Math.min(0, -bend / INWARD_END.collar);
     });
-    offsetAt = smoothByAngle(limits.map(limit => Math.max(limit, radialOffset)), angles, ROOM_SIGMA_RAD);
+    // how far the profile is out over its chord at mid-height, a cubic's (d0 - d1) / 8
+    const bulgeAt = c => (smoothDerivative[c].dot(radialAt(angles[c], across)) - bottomTangentAt[c].dot(across)) * spans[c][1] / 8;
+    const wanted = auto ? angles.map((_, c) => radialOffset - Math.max(bulgeAt(c), AUTO_INSET_MM)) : offsetAt;
+    offsetAt = smoothByAngle(limits.map((limit, c) => Math.max(limit, wanted[c])), angles, ROOM_SIGMA_RAD);
   }
 
   const upperAt = (c, u, target) => hermite(columnJ[c], jTangents[c].clone().multiplyScalar(spans[c][0]),
@@ -1877,7 +1894,7 @@ const loftColumns = ({ columnJ, angles, jTangents, marginAt, fromRim, axis, impl
     if (bend) target.lerp(straight.lerpVectors(marginAt[c], raisedAt[c], u), bend);
     if (offset) {
       target.addScaledVector(radialAt(angles[c], radial),
-        offset * (inward ? inwardShare(u, freeEnd) : offsetShare(u, freeEnd && offset > 0)));
+        offset * (inward && offset < 0 ? inwardShare(u, freeEnd) : offsetShare(u, freeEnd && offset > 0)));
     }
     return target;
   };
@@ -1903,14 +1920,16 @@ const loftColumns = ({ columnJ, angles, jTangents, marginAt, fromRim, axis, impl
     if (need.some(value => value > 0)) bendAt = gaussianEnvelope(need);
     roomWeight = smoothByAngle(roomAt, angles, ROOM_SIGMA_RAD).map(room => THREE.MathUtils.smoothstep(room, ROOM_NONE_MM, ROOM_FULL_MM));
     if (roomWeight.every(weight => weight === 1)) roomWeight = null;
-    if (radialOffset && roomWeight) offsetWeight = roomWeight.slice();
+    if ((radialOffset || auto) && roomWeight) offsetWeight = roomWeight.slice();
   }
   // (the full offset: buildSmoothAbutmentGeometry and smoothEmergenceRows weigh it, roomBlend)
   const lowerAt = (c, u, target, offset = offsetAt[c]) => profileAt(c, u, target, offset, bendAt ? bendAt[c] : 0);
   return {
     boneAvoid, radialOffset, bottomAt, raisedAt, freeEnd, upperAt, lowerAt, guarded, fairMove, freeClamped, freeTurned, baseCorner,
     // an inward offset on a stump's rim that some columns could not take in full: the least any got
-    inwardLeast: inward && Math.max(...offsetAt) > radialOffset + INWARD_SHORT_MM ? Math.max(...offsetAt) : null,
+    inwardLeast: inward && !auto && Math.max(...offsetAt) > radialOffset + INWARD_SHORT_MM ? Math.max(...offsetAt) : null,
+    // the automatic inset: how far in the sides are at mid-height, the least and the most
+    autoInset: auto ? { least_mm: -Math.max(...offsetAt), most_mm: -Math.min(...offsetAt) } : null,
     room: {
       least: Math.min(...roomAt), cramped, roomWeight, offsetWeight, bent: bendAt ? bendAt.filter(value => value > 1e-3).length : 0,
       start: marginAt, end: raisedAt,
@@ -1925,8 +1944,8 @@ const loftColumns = ({ columnJ, angles, jTangents, marginAt, fromRim, axis, impl
  * fromRim profiles -- each column leaves its top down the implant axis (turned toward the chord
  * only when far off it), one cubic to the interface, its end there free without bone avoidance
  * (no curvature: no dent above the interface), else up the bone avoidance collar along the axis;
- * a uniform radial offset (the tissue controls' mean) bulges the middle. No waist fill (nothing
- * above the tops to fill up to).
+ * a uniform radial offset (the tissue controls' mean) bulges the middle, from the straight side
+ * param.autoInset makes when it is on. No waist fill (nothing above the tops to fill up to).
  * The caller laces its top ring to rows[0], the rows one to the next (they share the columns),
  * and the last row to the interface's rim by angle.
  * @param {object} options
@@ -1937,7 +1956,7 @@ const loftColumns = ({ columnJ, angles, jTangents, marginAt, fromRim, axis, impl
  *   prepareAbutmentBase: bottomPoints, bottomTangents)
  * @param {THREE.Vector3} options.implantAxis toward the occlusal side
  * @param {THREE.Vector3} options.implantCenter the platform
- * @param {{ tissueOffsets?: { radial: number }[], boneAvoid?: number }} options.param
+ * @param {{ tissueOffsets?: { radial: number }[], boneAvoid?: number, autoInset?: boolean }} options.param
  * @returns {{ rows: THREE.Vector3[][], record: object } | { error: string }} rows below the tops
  *   (not them) down to just above the rim (not it), each in columnTops' order
  */
@@ -1996,6 +2015,7 @@ const smoothEmergenceRows = ({ columnTops, base: rim, implantAxis, implantCenter
       base_free_turned: loft.freeTurned,
       guarded: loft.guarded,
       inward_least_mm: loft.inwardLeast,
+      auto_inset: loft.autoInset,
       room_least_mm: loft.room.least,
       room_reduced_columns: offsetWeight ? offsetWeight.filter(weight => weight < 1).length : 0,
       room_bent_columns: loft.room.bent,
@@ -2010,9 +2030,9 @@ const smoothEmergenceRows = ({ columnTops, base: rim, implantAxis, implantCenter
  * @param {THREE.BufferGeometry} options.baseGeometry the interface, placed (world)
  * @param {THREE.Vector3} options.implantAxis toward the occlusal side
  * @param {THREE.Vector3} options.implantCenter the platform
- * @param {{ tissueOffsets: { radial: number, axial: number }[], boneAvoid: number, waistFill?: boolean }} options.param
+ * @param {{ tissueOffsets: { radial: number, axial: number }[], boneAvoid: number, waistFill?: boolean, autoInset?: boolean }} options.param
  *   AbutmentLoft's design parameters (only a uniform radial offset is used here); waistFill
- *   false leaves an outward offset's waist as it is
+ *   false leaves an outward offset's waist as it is; autoInset (a stump only): AUTO_INSET_MM
  * @param {boolean} [options.fromRim] a stump: loft from its rim itself, no cut (see above)
  * @returns {{ geometry: THREE.BufferGeometry|null, error?: string, record?: object }}
  *   the shell above J plus the lower part, one open boundary: the interface's rim with a
@@ -2139,7 +2159,7 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
   const base = prepareBase(baseGeometry, axis, implantCenter, angleOf);
   if (base.error) return { geometry: null, error: base.error };
   const {
-    boneAvoid, radialOffset, bottomAt, raisedAt, freeEnd, upperAt, lowerAt, guarded, fairMove, freeClamped, freeTurned, baseCorner, inwardLeast, room,
+    boneAvoid, radialOffset, bottomAt, raisedAt, freeEnd, upperAt, lowerAt, guarded, fairMove, freeClamped, freeTurned, baseCorner, inwardLeast, autoInset, room,
   } = loftColumns({ columnJ, angles, jTangents, marginAt, fromRim, axis, implantCenter, radialAt, base, param });
 
   lap('profiles');
@@ -2335,6 +2355,8 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
       // the columns given less offset or bent toward the straight line for it (ROOM_FULL_MM)
       // an inward offset on a stump's rim: the least any column went in (inwardShare's limit), null = all of it
       inward_least_mm: inwardLeast,
+      // the automatic inset (AUTO_INSET_MM): { least_mm, most_mm } the sides went in, null = off
+      auto_inset: autoInset,
       room_least_mm: room.least,
       room_reduced_columns: offsetWeight ? offsetWeight.filter(weight => weight < 1).length : 0,
       room_bent_columns: room.bent,
@@ -2348,4 +2370,4 @@ const buildSmoothAbutmentGeometry = ({ prepared, baseGeometry, implantAxis, impl
   };
 };
 
-export { buildSmoothAbutmentGeometry, smoothEmergenceRows, J_HEIGHT_MM };
+export { AUTO_INSET_MM, buildSmoothAbutmentGeometry, smoothEmergenceRows, J_HEIGHT_MM };

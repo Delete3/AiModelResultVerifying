@@ -1,4 +1,5 @@
 /* eslint-disable react/prop-types -- props are documented at each component; no prop-types dependency here */
+import { ABUTMENT_DEFAULTS } from '../peek/peekParams';
 import LowerPartSection, { fmt, wallTag } from './LowerPartSection';
 
 /**
@@ -40,12 +41,22 @@ const AbutmentSection = ({ result, ...common }) => {
     </>}
     cavityLabel='在支台齒上挖出鈦基座的孔'
     axisNote='自動＝支台齒的插入方向（第 4 步：自然傾斜、目前視角或指定）。'
-    radialNote='只動 margin 下方（支台齒的 margin 上方是肩台，沒有外壁可以順接）。內縮時從支台齒的邊起是一條往內彎的順弧；哪一側再縮會比介面細，那一側就停在那裡。'
+    defaults={ABUTMENT_DEFAULTS}
+    autoInset
+    radialNote={<>
+      只動 margin 下方（支台齒的 margin 上方是肩台，沒有外壁可以順接）。
+      <br />自動內縮（預設）：每一側各自縮到側面是直的，至少內縮 0.3 mm；margin 比介面寬越多的那一側縮越多。取消勾選就用下面的拉桿，整圈一樣多。
+      <br />哪一側再縮會比介面細，那一側就停在那裡。
+    </>}
     walls={[
       wallTag(record?.min_wall_mm, `${ifCut}介面穿出支台齒`, `${ifCut}介面周圍最薄`),
       wallTag(record?.chimney_wall_mm, '鈦基座煙囪穿出支台齒', '煙囪周圍最薄'),
     ]}
-    notes={[smooth?.inward_least_mm != null && `內縮最少的一側只縮 ${fmt(Math.abs(smooth.inward_least_mm))} mm（再縮會比介面細）`]}
+    notes={[
+      smooth?.auto_inset && `自動內縮：各側 ${fmt(smooth.auto_inset.least_mm)}–${fmt(smooth.auto_inset.most_mm)} mm`,
+      state?.autoInset && record?.loft_fallback && 'AIrDesign 原版放樣沒有自動內縮，改成整圈內縮 0.3 mm。',
+      smooth?.inward_least_mm != null && `內縮最少的一側只縮 ${fmt(Math.abs(smooth.inward_least_mm))} mm（再縮會比介面細）`,
+    ]}
     prepareName='支台齒'
     meta={record ? [
       `縫合處直徑 ${fmt(record.stitched_rim_mm)} mm`,

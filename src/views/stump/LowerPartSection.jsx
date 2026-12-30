@@ -56,6 +56,7 @@ const POSITION_NAME = {
  * and made see-through), baseTitle / baseNote (the titanium base's group and its note), cavityLabel,
  * axisNote (what 「自動」 is for the axis), radialNote, walls (Tags of the thickness left), notes (what
  * the last build has to say beside the sliders), warnings, meta (more lines of figures),
+ * defaults (what 「恢復預設」 goes back to), autoInset (offer 「自動內縮」 over the radial slider),
  * prepareName (what is aligned before a build), axisWarnDeg (an axis further than this from the
  * occlusal direction is orange; null: never), downloads ([label, geometry, file name]), emptyNote.
  *
@@ -67,7 +68,7 @@ const POSITION_NAME = {
  */
 const LowerPartSection = ({
   id, title, help, partName, baseTitle, baseNote = null, cavityLabel, axisNote, radialNote, walls = [], notes = [], warnings = [],
-  meta = [], prepareName, axisWarnDeg = null, downloads = [], emptyNote,
+  meta = [], defaults = PEEK_DEFAULTS, autoInset = false, prepareName, axisWarnDeg = null, downloads = [], emptyNote,
   step, enabled, setEnabled, params, setParams, library, setLibrary, libraryIndex, state, busy, error, hasJob, onRebuild,
   jobAxis, running, implant,
 }) => {
@@ -77,8 +78,8 @@ const LowerPartSection = ({
   const record = built?.record;
   const placement = built?.placement;
 
-  const slider = (key, label, marks) => <div className='peek-slider'>
-    <div className='peek-slider-label'>{label}：{fmt(params[key], 1)} mm</div>
+  const slider = (key, label, marks, automatic = false) => <div className='peek-slider'>
+    <div className='peek-slider-label'>{label}：{automatic ? '自動' : `${fmt(params[key], 1)} mm`}</div>
     <Slider
       min={PEEK_RANGES[key][0]}
       max={PEEK_RANGES[key][1]}
@@ -86,7 +87,7 @@ const LowerPartSection = ({
       value={params[key]}
       onChange={value => set(key, value)}
       marks={marks}
-      disabled={disabled}
+      disabled={disabled || automatic}
     />
   </div>;
 
@@ -143,7 +144,8 @@ const LowerPartSection = ({
       {radialNote}
       <br />Bone avoidance：0＝穿齦段以自己的斜度直接接到介面邊緣，不轉彎去順接介面（介面上方不會凹一圈，接合處有轉角）；大於 0＝介面上方先直上這麼高，穿齦段再順著它接下來。
     </HelpTitle>
-    {slider('radial_mm', '整體外擴（+）／內縮（−）', { '-1': '−1', 0: '0', 3: '+3' })}
+    {autoInset && <Checkbox checked={Boolean(params.auto_inset)} onChange={e => set('auto_inset', e.target.checked)} disabled={disabled}>自動內縮</Checkbox>}
+    {slider('radial_mm', '整體外擴（+）／內縮（−）', { '-1': '−1', 0: '0', 3: '+3' }, autoInset && Boolean(params.auto_inset))}
     {slider('bone_avoid_mm', 'Bone avoidance（介面上方直上）', { 0: '0', 2: '2' })}
 
     <ImplantViewBlock implant={implant} partName={partName} baseName={BASE_NAME[live?.axis_source] ?? '植體軸向'} />
@@ -240,7 +242,7 @@ const LowerPartSection = ({
 
     <div className='button-row'>
       <Button size='small' onClick={onRebuild} loading={busy} disabled={!hasJob || disabled}>重新建置</Button>
-      <Button size='small' onClick={() => setParams({ ...PEEK_DEFAULTS })} disabled={disabled}>恢復預設</Button>
+      <Button size='small' onClick={() => setParams({ ...defaults })} disabled={disabled}>恢復預設</Button>
     </div>
   </section>;
 };

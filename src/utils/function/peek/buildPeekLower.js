@@ -12,7 +12,7 @@ import {
   toIndexedPositionGeometry,
 } from './AbutmentLoft';
 import { cleanShell } from './cleanShell';
-import { buildSmoothAbutmentGeometry } from './smoothLoft';
+import { AUTO_INSET_MM, buildSmoothAbutmentGeometry } from './smoothLoft';
 
 /**
  * The PEEK crown's lower part, built in this browser: the outer shell from ezai-pipeline has
@@ -154,8 +154,10 @@ const preparePeekCrown = ({ crownGeometry, marginPoints, implant }) => {
  * @param {{ center: THREE.Vector3, axis: THREE.Vector3, matrix: THREE.Matrix4 }} options.implant
  * @param {THREE.BufferGeometry} options.interfaceGeometry library coordinates
  * @param {THREE.BufferGeometry|null} options.tibaseGeometry library coordinates, for show
- * @param {{ radial_mm: number, bone_avoid_mm: number }} options.tissue on the crown shell an
- *   outward offset's waist at the margin is filled, with the bow (smoothLoft.js waistFill)
+ * @param {{ radial_mm: number, bone_avoid_mm: number, auto_inset?: boolean }} options.tissue on the
+ *   crown shell an outward offset's waist at the margin is filled, with the bow (smoothLoft.js
+ *   waistFill). auto_inset, a stump only: each side goes in as far as makes it straight
+ *   (AUTO_INSET_MM), radial_mm from there; AbutmentLoft.js cannot, and goes in that much all round.
  * @param {THREE.BufferGeometry|null} [options.wallInterfaceGeometry] measure the wall
  *   against this interface instead (library coordinates): the cavity a later cut would
  *   make, when the one stitched on is a flat bottom
@@ -175,6 +177,7 @@ const buildPeekLower = ({ prepared, implant, interfaceGeometry, tibaseGeometry, 
   const param = createDefaultAbutmentDesignParam();
   param.tissueOffsets.forEach(offset => { offset.radial = tissue.radial_mm; });
   param.boneAvoid = tissue.bone_avoid_mm;
+  param.autoInset = smoothFrom === 'rim' && Boolean(tissue.auto_inset);
 
   const input = { prepared, baseGeometry: base, implantAxis: implant.axis, implantCenter: implant.center, param };
   let geometry = null;
@@ -185,7 +188,10 @@ const buildPeekLower = ({ prepared, implant, interfaceGeometry, tibaseGeometry, 
   const out = buildSmoothAbutmentGeometry({ ...input, fromRim: smoothFrom === 'rim' });
   if (out.geometry) [geometry, smooth, smoothBase] = [out.geometry, out.record, out.base];
   else fallback = out.error;
-  if (!geometry) ({ geometry, error } = buildAbutmentGeometry(input));
+  if (!geometry) {
+    if (param.autoInset) param.tissueOffsets.forEach(offset => { offset.radial -= AUTO_INSET_MM; });
+    ({ geometry, error } = buildAbutmentGeometry(input));
+  }
   if (!geometry) return { error: describeError(error) };
   const loftMs = performance.now() - startedAt;
   const laps = {};

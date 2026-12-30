@@ -18,7 +18,7 @@ import { loadGeometry } from '../../utils/loader/loadGeometry';
 import { useMarginEditor } from '../../utils/tool/useStores';
 import PeekBuilder from '../peek/peekBuilder';
 import PeekLowerSection from '../peek/PeekLowerSection';
-import { DEFAULT_LIBRARY_PART, PEEK_DEFAULTS, pickLibraryPart } from '../peek/peekParams';
+import { ABUTMENT_DEFAULTS, DEFAULT_LIBRARY_PART, PEEK_DEFAULTS, pickLibraryPart } from '../peek/peekParams';
 import AbutmentBuilder from '../stump/abutmentBuilder';
 import AbutmentSection from '../stump/AbutmentSection';
 import useImplantAdjust from '../stump/useImplantAdjust';
@@ -170,7 +170,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
   const [peekParams, setPeekParams] = useState({ ...PEEK_DEFAULTS });
   const [peekPart, setPeekPart] = useState(null);
   const [abutEnabled, setAbutEnabled] = useState(true);
-  const [abutParams, setAbutParams] = useState({ ...PEEK_DEFAULTS });
+  const [abutParams, setAbutParams] = useState({ ...ABUTMENT_DEFAULTS });
   const [abutPart, setAbutPart] = useState(null);
   // The implant is being dragged on screen (step 6): the part is rebuilt once it is let go.
   const [implantDragging, setImplantDragging] = useState(false);
