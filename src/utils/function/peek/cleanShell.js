@@ -212,15 +212,36 @@ const largestPiece = (faces, vertexCount) => {
 };
 
 /**
+ * Take off the "ears": triangles with two of their edges on the open boundary, so that all three
+ * corners are on the rim. The margin fit puts every rim vertex on the margin; an ear's three then
+ * stand on one straight piece of it and the triangle has no area left, which the loft's check
+ * refuses. Peeling leaves them (FDI 46, 2026-12-30: 4). Without the ear its corner is gone and the
+ * rim runs straight across; taking one off can bare another, so until there are none.
+ */
+const clipEars = (faces, vertexCount) => {
+  let clipped = 0;
+  for (;;) {
+    const directed = new Set();
+    for (const f of faces) for (let k = 0; k < 3; k++) directed.add(f[k] * vertexCount + f[(k + 1) % 3]);
+    const open = f => [0, 1, 2].filter(k => !directed.has(f[(k + 1) % 3] * vertexCount + f[k])).length;
+    const kept = faces.filter(f => open(f) < 2);
+    if (kept.length === faces.length) return { faces, clipped };
+    clipped += faces.length - kept.length;
+    faces = kept;
+  }
+};
+
+/**
  * @param {THREE.BufferGeometry} geometry
  * @param {{ center: THREE.Vector3, axis: THREE.Vector3 }} around the rim must run one way
  *   round this axis through this point (the margin's centroid and the implant axis: what
  *   the margin fit measures its angles about)
  * @returns {{ geometry: THREE.BufferGeometry, merged: number, dropped: number, peeled: number,
- *   nonManifoldEdges: number, pinchedVertices: number, rimBacktracks: number,
+ *   ears: number, nonManifoldEdges: number, pinchedVertices: number, rimBacktracks: number,
  *   rimMoved: number, rimMaxMoveMm: number }} merged = vertices merged into another,
  *   dropped = faces flattened or doubled by that, peeled = faces taken off pinches (the two
- *   after it should then be 0), rimBacktracks = the rim's steps that ran the wrong way,
+ *   after it should then be 0), ears = faces with all three corners on the rim taken off
+ *   after that, rimBacktracks = the rim's steps that ran the wrong way,
  *   rimMoved / rimMaxMoveMm = how many rim vertices were turned to fix them, and how far.
  */
 const cleanShell = (geometry, around) => {
@@ -290,6 +311,13 @@ const cleanShell = (geometry, around) => {
     check = topology(faces, count);
   }
 
+  // 4b. The ears the peeling left on the rim (a shell that needed none is not touched).
+  let ears = 0;
+  if (peeled > 0 && check.bad.size === 0) {
+    ({ faces, clipped: ears } = clipEars(faces, count));
+    if (ears > 0) check = topology(faces, count);
+  }
+
   // 5. The rim one way round.
   const rim = check.bad.size === 0 ? rimLoop(faces, count) : [];
   const straightened = straightenRim(rim, positionOf, around.center, around.axis);
@@ -316,6 +344,7 @@ const cleanShell = (geometry, around) => {
     merged,
     dropped,
     peeled,
+    ears,
     nonManifoldEdges: check.nonManifoldEdges,
     pinchedVertices: check.pinchedVertices,
     rimBacktracks: straightened.backtracks,
