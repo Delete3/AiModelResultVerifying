@@ -82,6 +82,14 @@ const PIPELINE_BASE = '/api/pipeline';
 // cut with), and both are built again on the service (rebuild_from). ezai-pipeline 4f08868, on both
 // boxes and Modal since 2026-12-30. The test endpoint it came from ('rtx5090_stumph', ezai2
 // /pipeline/stump-height/, that morning) is gone.
+//
+// `abutmentFinish: true` marks a deployment with Gingival Depth (gingival_depth_*, mode=stump and
+// no_abutment) and, for mode=stump, stump_tip_radius_mm, stump_lingual and lingual_crown_min_mm;
+// `cutbackRound: true` one with cutback_round_mm. In production on both boxes and Modal since
+// 2026-12-10; offered here on every production target since 2026-12-30 (the user), when the test
+// endpoint they had been tried on came down. `inCrownOptions: true` would also offer what steers a
+// library stump grown in its crown (stump_height_ref, stump_crown_top_mm, stump_crown_wall_mm,
+// stump_lean, stump_twist, stump_mesial): the pipelines take them, no target is flagged.
 const BASE_FORMATS = ['stl', 'ply', 'obj'];
 const TRI_FORMATS = [...BASE_FORMATS, 'tri'];
 
@@ -106,6 +114,8 @@ const PIPELINE_TARGETS = {
     libraryStump: true,
     stumpHeight: true,
     stumpTop: true,
+    abutmentFinish: true,
+    cutbackRound: true,
   },
   // A second ezai-pipeline container on the same box and the same GPU services, for a build
   // that has not been promoted to 8031. Kept apart so trying one can never change what the
@@ -143,6 +153,8 @@ const PIPELINE_TARGETS = {
     libraryStump: true,
     stumpHeight: true,
     stumpTop: true,
+    abutmentFinish: true,
+    cutbackRound: true,
   },
   // The same box and the same proxy as above -- only how the meshes get there differs. The
   // scans go to object storage and the POST carries two URLs instead of 30 MB of body, so
@@ -168,6 +180,8 @@ const PIPELINE_TARGETS = {
     libraryStump: true,
     stumpHeight: true,
     stumpTop: true,
+    abutmentFinish: true,
+    cutbackRound: true,
   },
   // The AI dispatcher's test site (2026-11-06; src/utils/function/DispatcherApi.js): the same
   // production pipelines, reached through ai-dispatcher v2 on the 226 box. 「分派器」 lets it
@@ -192,6 +206,8 @@ const PIPELINE_TARGETS = {
     libraryStump: true,
     stumpHeight: true,
     stumpTop: true,
+    abutmentFinish: true,
+    cutbackRound: true,
   },
   cloud: {
     base: '/api/dispatcher',
@@ -210,6 +226,8 @@ const PIPELINE_TARGETS = {
     libraryStump: true,
     stumpHeight: true,
     stumpTop: true,
+    abutmentFinish: true,
+    cutbackRound: true,
   },
   // There was a no-abutment test endpoint here, 'rtx5090_noabut' (/pipeline-noabut/ on the
   // Chiayi box, 2026-09-21 to 2026-10-07). It came down once that box's production pipeline
@@ -224,10 +242,7 @@ const PIPELINE_TARGETS = {
   // (ezai-pipeline f01a7a7). Since 2026-11-18 crowns, PEEK abut and stumps are one tab (牙冠設計)
   // with one choice of target.
   // 'rtx5090_abutqc' (/pipeline/abutment-qc/, 2026-11-25 to 2026-12-30) was the custom abutment's
-  // test endpoint: Gingival Depth, tips, the anterior lingual, the cutback's rounding, the stump by
-  // the front end's Rust core. All of it is in production (ezai-pipeline main) since 2026-12-10, but
-  // no production target is flagged `abutmentFinish` or `cutbackRound`, so the panel does not offer
-  // those fields; flag the targets to bring them back.
+  // test endpoint; what it tried is in production (`abutmentFinish`, `cutbackRound` above).
 };
 
 /** FDI x1-x3: the teeth the contralateral option is for. */
@@ -402,7 +417,7 @@ const STAGE_LABELS = {
   stump: '長出支台齒',
   crown: '牙冠',
   cutback: '牙冠往內縮（cutback）',
-  // feature/abutment-qc (2026-11-25), a target flagged `abutmentFinish` only (none now)
+  // a target flagged `abutmentFinish`
   finish: '修整支台齒（前牙舌側、尖端）',
   gingival_depth: 'margin 往齦下',
   packaging: '打包',
@@ -780,12 +795,12 @@ const appendGingivalDepth = (form, depth) => {
  * occlusal_detail=1, also in the query string: the crown service deepens the occlusal grooves
  * after decoding, downward only (occlusalDetailOutcome reads what it did from the manifest).
  *
- * A target flagged `abutmentFinish` (feature/abutment-qc) also takes, in the form:
+ * A target flagged `abutmentFinish` (every production one since 2026-12-30) also takes, in the form:
  * `stump.gingivalDepth` / `noAbutment.gingivalDepth` ({ buccal, lingual, mesial, distal }, mm,
  * -3 to 0, all four or null) -- the margin sunk below the gingiva along the insertion axis, the
  * result's `marginSunkOriginal`; and for mode=stump `stump.tipRadiusMm` (0-1), `stump.lingual`
  * ('straight' | 'as_built') and `stump.lingualCrownMinMm` (0.3-1.5), each null for the service's
- * own (0.5, straight, 0.6). Since 2026-11-27 (bffbc06), the library stump's height from the crown:
+ * own (0.5, straight, 0.6). One flagged `inCrownOptions`: the library stump's height from the crown:
  * `stump.heightRef` ('crown' | 'antagonist'), `stump.crownTopMm` (0.8-3.0), `stump.crownWallMm`
  * (0.3-1.5), `stump.lean` (true | false), each null for the service's own (crown, 1.5, 0.6, auto).
  *
@@ -858,10 +873,11 @@ const runPipelineJob = async ({
   }
   if (occlusalDetail && !site.occlusalDetail) throw new Error(`${site.label} 不支援「咬合面細節」`);
   const finishAsked = Boolean(noAbutment?.gingivalDepth || stump?.gingivalDepth
-    || stump?.tipRadiusMm != null || stump?.lingual || stump?.lingualCrownMinMm != null
-    || stump?.heightRef || stump?.crownTopMm != null || stump?.crownWallMm != null || stump?.lean != null
-    || stump?.twist != null || stump?.mesial);
+    || stump?.tipRadiusMm != null || stump?.lingual || stump?.lingualCrownMinMm != null);
   if (finishAsked && !site.abutmentFinish) throw new Error(`${site.label} 還沒有齦下深度與支台齒修整`);
+  const inCrownAsked = Boolean(stump?.heightRef || stump?.crownTopMm != null || stump?.crownWallMm != null
+    || stump?.lean != null || stump?.twist != null || stump?.mesial);
+  if (inCrownAsked && !site.inCrownOptions) throw new Error(`${site.label} 沒有開放支台齒在牙冠裡長的選項`);
   if ((stump?.cutbackRoundMm != null || noAbutment?.cutbackRoundMm != null) && !site.cutbackRound) {
     throw new Error(`${site.label} 還沒有 cutback 軸面圓潤`);
   }

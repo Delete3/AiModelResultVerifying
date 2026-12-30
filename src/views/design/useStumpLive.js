@@ -60,7 +60,8 @@ const useStumpLive = () => {
       const skipped = job?.stump?.rebuild?.skipped;
       setSession({
         status: 'none',
-        why: skipped ? `服務沒有附重算資料：${skipped}`
+        why: job?.stump?.gingival_depth ? '這一筆設了齦下深度。要調整請把四個深度歸 0 再生成一次'
+          : skipped ? `服務沒有附重算資料：${skipped}`
           : !job?.stumpCrown ? '結果沒有牙冠外壁（只有支台齒），沒有東西可以依據'
             : '結果沒有附重算資料（stump_rebuild.json）',
       });

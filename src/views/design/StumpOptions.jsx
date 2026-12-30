@@ -44,15 +44,17 @@ const MESIAL_TIP = '近遠心方向＝支台齒切端的走向（沒有牙冠時
  * Props: title (the heading over the controls), spec / setSpec (stumpSpec.js; setSpec takes an updater),
  * shapes (the shapes offered, the first being the default), product ('stump' | 'peek', for the
  * wording), busy, hasPrep, hasRing, shownAxis (the arrow's axis, or null), onCaptureView,
- * onLookAlong, finish (the target is flagged `abutmentFinish`: the fields for Gingival Depth, tips,
- * anterior lingual and growing inside the crown), anterior (FDI x1-x3: the lingual option is only
+ * onLookAlong, finish (the target is flagged `abutmentFinish`: the fields for Gingival Depth, tips
+ * and the anterior lingual), inCrownOptions (flagged `inCrownOptions`: the fields for growing inside
+ * the crown), anterior (FDI x1-x3: the lingual option is only
  * for these), round (the target is flagged `cutbackRound`: the cutback's old/new switch and
  * cutback_round_mm), byHeight (the target is flagged `stumpHeight`: a cutback by the finished
  * stump's height), top (the target is flagged `stumpTop`, 「支台齒」 only: both stumps' top from the
  * crown's highest point down or from the margin's up).
  */
 const StumpOptions = ({
-  title, spec, setSpec, shapes, product, busy, hasPrep, hasRing, shownAxis, onCaptureView, onLookAlong, finish = false, anterior = false,
+  title, spec, setSpec, shapes, product, busy, hasPrep, hasRing, shownAxis, onCaptureView, onLookAlong, finish = false, inCrownOptions = false,
+  anterior = false,
   round = false, byHeight = false, top = false,
 }) => {
   const set = patch => setSpec(prev => ({ ...prev, ...patch }));
@@ -63,14 +65,14 @@ const StumpOptions = ({
   const underCrown = isUnderCrown(spec, top);
   const disabled = Boolean(busy);
   // mode=stump's library stump grows to the antagonist, on every pipeline since 2026-12-02; the
-  // fields that steer it are only offered on a `finish` target.
+  // fields that steer it are only offered on an `inCrownOptions` target.
   const grow = product === 'stump' && spec.shape === 'library';
   const clearanceDefault = defaultClearance(spec, product === 'stump');
   // 「只要支台齒」: outputs=stump, no crown (library shape, any target).
   const alone = product === 'stump' && isAlone(spec);
   // ... and then (2026-11-27) is built again inside the crown, unless 長到對咬 or the stump alone is chosen.
   // The top placed under the crown's needs the crown, the stump alone wanted or not.
-  const inCrown = grow && (underCrown || (!alone && (!finish || (spec.heightRef ?? 'crown') === 'crown')));
+  const inCrown = grow && (underCrown || (!alone && (!inCrownOptions || (spec.heightRef ?? 'crown') === 'crown')));
   const depthSet = Object.values(spec.depth).some(v => Number(v) !== 0);
   // The cutback's rounding (cutback_round_mm): the old/new switch, and sigma under 'new'.
   const rounding = cutback && round;
@@ -90,7 +92,7 @@ const StumpOptions = ({
   </OptionLine>;
 
   // What 「進階設定」 holds for this shape on this target, and which of it is off its default.
-  const growFields = finish && grow;
+  const growFields = inCrownOptions && grow;
   const hasAdvanced = cutback || growFields || finish;
   const changed = [
     cutback && spec.cutbackStyle !== 'auto' && '切法',
@@ -279,6 +281,7 @@ const StumpOptions = ({
           負值＝margin 沿插入方向往牙齦下移（0 到 −3 mm，預設 0 不動），四個方向之間依角度內插。口掃照舊沿畫的 margin（牙齦線）切；
           {product === 'peek' ? '牙冠外壁下緣' : '支台齒的肩台、牙冠下緣'}跟著往下，往上 2 mm 內漸漸接回，牙冠厚度不變。
           結果的藍綠色線＝降低後的 margin（在牙齦下，口掃調成半透明才看得到）。
+          {product === 'stump' && '設了齦下深度的結果不能在下面「調整支台齒」，要改就重新生成。'}
         </HelpTitle>
         <div className='field-row'>
           {GINGIVAL_SIDES.map(([side, label]) => number(label, spec.depth[side], DEPTH_RANGE, v => set({ depth: { ...spec.depth, [side]: v ?? 0 } })))}

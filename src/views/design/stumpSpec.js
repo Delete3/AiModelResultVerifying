@@ -12,9 +12,10 @@
 // take library and cutback since 2026-11-17 (ezai-pipeline f01a7a7); cutback has two styles there
 // (the user chose them on 2026-11-13).
 //
-// `finish` (a target flagged `abutmentFinish`: ezai-pipeline feature/abutment-qc, 2026-11-25, the
-// custom abutment as QC asked): Gingival Depth on all shapes and both products; for 「支台齒」 the
-// tip radius and the anterior lingual; and there the library stump grows to GROW_CLEARANCE off the
+// `finish` (a target flagged `abutmentFinish`, every production one since 2026-12-30: the custom
+// abutment as QC asked): Gingival Depth on all shapes and both products; for 「支台齒」 the tip
+// radius and the anterior lingual. `inCrownOptions` (flagged so; no target is): what steers the
+// library stump there, on every pipeline since 2026-12-02: it grows to GROW_CLEARANCE off the
 // antagonist instead of keeping its natural height (app/abutment_finish.py, app/library_stump.py),
 // and since 2026-11-27 (bffbc06) is then built again inside the crown that comes back, an
 // anterior's axis tilted toward the crown's (app/stump_in_crown.py): heightRef 'crown', the
@@ -250,10 +251,11 @@ const inCrownFields = (spec, top = false) => {
 
 /**
  * runPipelineJob's `stump` (mode=stump). `finish`: the target is flagged `abutmentFinish`;
+ * `inCrownOptions`: flagged so;
  * `anterior`: FDI x1-x3 (the cutback style, the tips' radius and the rounding follow it);
  * `round`: the target is flagged `cutbackRound`; `byHeight`: `stumpHeight`; `top`: `stumpTop`.
  */
-const stumpOption = (spec, { finish = false, anterior = false, round = false, byHeight = false, top = false } = {}) => {
+const stumpOption = (spec, { finish = false, inCrownOptions = false, anterior = false, round = false, byHeight = false, top = false } = {}) => {
   const f = libraryFields(spec, anterior, round, byHeight, top);
   return {
     heightMm: f.height,
@@ -266,10 +268,11 @@ const stumpOption = (spec, { finish = false, anterior = false, round = false, by
     ...(finish ? {
       gingivalDepth: sentDepth(spec),
       tipRadiusMm: spec.tipRadius,
-      lingual: spec.lingual !== 'straight' ? spec.lingual : null,
-      lingualCrownMinMm: spec.lingual === 'straight' && spec.lingualMin !== DEFAULT_LINGUAL_MIN ? spec.lingualMin : null,
-      ...inCrownFields(spec, top),
+      // an anterior's only: on another tooth the fields are not in view, whatever they were left at
+      lingual: anterior && spec.lingual !== 'straight' ? spec.lingual : null,
+      lingualCrownMinMm: anterior && spec.lingual === 'straight' && spec.lingualMin !== DEFAULT_LINGUAL_MIN ? spec.lingualMin : null,
     } : {}),
+    ...(inCrownOptions ? inCrownFields(spec, top) : {}),
   };
 };
 

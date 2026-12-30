@@ -235,8 +235,10 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
   // A target on another's proxy (`configuredAs`) is reachable when that one is.
   const configKey = key => PIPELINE_TARGETS[key]?.configuredAs ?? key;
   const targetConfigured = viewerConfig?.targets?.[configKey(target)] ?? true;
-  // feature/abutment-qc's options: Gingival Depth, tips, anterior lingual (PIPELINE_TARGETS).
+  // Gingival Depth, tips, anterior lingual (every production target since 2026-12-30; PIPELINE_TARGETS).
   const finish = Boolean(site.abutmentFinish);
+  // ... and what steers a library stump grown in its crown (no target is flagged).
+  const inCrownOptions = Boolean(site.inCrownOptions);
   // ... and since 2026-12-03 (ezai-pipeline 25e8e30) the cutback's rounding, cutback_round_mm.
   const round = Boolean(site.cutbackRound);
   // ... and a cutback by its height (feature/stump-height; the production targets since 2026-12-23).
@@ -636,7 +638,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
         marginPts: ring ? formatMarginPts(ring, fdi) : null,
         singleArch,
         noAbutment: forProduct === 'peek' ? noAbutmentOption(peekSpec, { finish, anterior, round, byHeight }) : null,
-        stump: forProduct === 'stump' ? stumpOption(stumpSpec, { finish, anterior, round, byHeight, top: Boolean(site.stumpTop) }) : null,
+        stump: forProduct === 'stump' ? stumpOption(stumpSpec, { finish, inCrownOptions, anterior, round, byHeight, top: Boolean(site.stumpTop) }) : null,
         contralateral: useContralateral,
         // A margin prediction builds no crown, so none of these is sent with it.
         crownModel: !predicting && model ? crownModel : null,
@@ -793,6 +795,7 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
     onCaptureView={captureView}
     onLookAlong={lookAlong}
     finish={finish}
+    inCrownOptions={inCrownOptions}
     anterior={anterior}
     round={round}
     byHeight={byHeight}
@@ -985,7 +988,6 @@ const DesignPanel = ({ fdi, setFdi, allToothFdi, setAllToothFdi, prepJaw, scene,
         {product === 'stump' && <Tag color='gold'>{stumpKind}</Tag>}
         {axisSpec && axisSpec.axisMode !== 'natural' && <Tag color='purple'>插入方向：{AXIS_SOURCE[axisSpec.axisMode]}</Tag>}
         {depthToSend && <Tag color='cyan'>齦下 {depthLabel(depthToSend)} mm</Tag>}
-        {finish && <Tag color='volcano'>測試版 pipeline</Tag>}
         {hasPrep && !manyScope && <Tag color={singleArch ? 'orange' : 'blue'}>{singleArch ? '單顎' : '上下顎'}</Tag>}
         {useContralateral && !manyScope && <Tag color='purple'>參考對側牙</Tag>}
         {(manyScope ? occlusalDetail && site.occlusalDetail : useOcclusalDetail) && <Tag color='cyan'>咬合面細節</Tag>}
