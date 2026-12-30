@@ -5,6 +5,8 @@ import ApiDocs from '../docs/ApiDocs';
 //
 //   api-v2.md     API v2's integration guide (2026-11-11: any of segment, generate and align in one
 //                 job, through the AI dispatcher)
+//   tsegnet-migration.md  from the old TSegNet server (pscp + TCP 8081) to `seg: tsegnet`: written for
+//                 the colleague's AI, so it stands alone with api-v2.md and trimp_read.cpp (2026-12-30)
 //   changelog.md  what changed, newest first -- its first `## <date>　<title>` is "this version"
 //
 // API v1's guide (api.md) went with API v1 on 2026-12-24; it is in git before that.
@@ -13,6 +15,7 @@ import ApiDocs from '../docs/ApiDocs';
 const DOCS = {
   changelog: { url: '/docs/toothssm/changelog.md', label: '更新內容', file: 'AI排牙-API-更新內容' },
   apiV2: { url: '/docs/toothssm/api-v2.md', label: 'API v2 串接文件', file: 'AI排牙-API-v2-串接說明' },
+  tsegnet: { url: '/docs/toothssm/tsegnet-migration.md', label: '舊 TSegNet 改接說明', file: 'TSegNet-改接說明' },
 };
 
 /** tooth_ssm's API documents, in the AI分牙・排牙 tab: the latest change, and the change log and guide in a dialog. */
