@@ -2,6 +2,20 @@
 
 最新的一版在最上面。每次 API 更新都會在這裡加一節，並同步更新「API 串接文件」。這裡的 API 是牙冠生成服務：上傳口掃與牙位，回傳牙冠；還沒有支台齒的位置（植體）也能做牙冠外壁（`no_abutment`）或支台齒加牙冠外壁（`mode=stump`）。2026-11-18 起請經 AI 分派器（`https://ai.inteware.com.tw`）呼叫；更早的條目寫的是直連主機的網址（結尾 `/pipeline`），參數名稱和意思兩邊相同。
 
+## 2026-12-30　兩種支台齒的高度改成同一套：從 margin 最高點往上，或從牙冠最高點往下
+
+兩台主機、雲端都換了，經分派器的正式站、測試站都有。只影響 `mode=stump` 的 `library`、`cutback`；牙冠、margin、PEEK abut、虛擬支台齒都沒有變，沒送高度的支台齒高度也照舊。
+
+- **有送 `stump_height_mm` 的呼叫端要改**：以前從 margin 的平均高度量，現在從 margin **最高點**量（和 AIrDesign 面板的「核心高度」同一個量法）。**畫面上的高度直接送，不要再換算**；繼續照舊換算，支台齒會多高 0.3–3.5 mm（中位數 1.25）。新 job 和 `rebuild_from` 都一樣。
+- **`cutback_occlusal_mm` 兩種支台齒都收**，意思改成「做好的支台齒頂端在牙冠最高點下多少」。以前只有 `cutback` 收，而且是切的時候降多少，前牙做出來常常比要的低（中位數低 0.28 mm，最多 3 mm）。
+- **範圍**：`stump_height_mm` 後牙 0.5–8.0、前牙 0.5–12.0；`cutback_occlusal_mm` 0.5–3.0。兩個只能送一個。
+- **誤差 0.1 mm 以內**；`cutback` 牙冠容不下時給最接近的，`warnings` 會說。`library` 一定照你要的位置做，後牙離牙冠頂太近會穿出窩溝：`cutback_occlusal_mm` 建議 2.2 以上。
+- **新的紀錄**：`manifest.json` 的 `stump.final.below_crown_top_mm`（頂端在牙冠最高點下多少）、`stump.occlusal_asked`、`stump.height_from`。`cutback` 的 `stump.occlusal_mm` 改成做好的距離，切的時候降多少改放 `stump.occlusal_cut_mm`。
+- **修好**：支台齒下緣偶爾沿 margin 往回走或有夾點，拿去放樣到植體會失敗（面積為 0 的三角形）。34 顆裡有這種下緣的 15 → 0 顆。因為下緣重新排過，所有 `mode=stump` 的支台齒都會有 0.1 mm 左右的差別。
+- **速度**：沒有變慢；指定高度時多約 0.1–0.3 秒，少數前牙到 2 秒。
+
+詳見「API 串接文件」的「無支台齒與支台齒」→「支台齒的高度」與改接清單第 16 項。
+
 ## 2026-12-28　牙冠兩側直接做到貼著鄰牙
 
 兩台主機、雲端都換了，經分派器的正式站、測試站都有。**不用改程式，但每一顆牙冠的形狀都會變**（AI margin、帶你的 margin、PEEK abut、`stump` 都是）；margin 不變。

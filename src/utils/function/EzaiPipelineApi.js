@@ -75,6 +75,13 @@ const PIPELINE_BASE = '/api/pipeline';
 // kept 1.0 mm, less only where a height asks for more, down to 0.5, unless cutback_mm is sent with
 // the height. A cutback from it is built again on the service (rebuild_from), not by the browser's
 // WASM, whose cutback is the older one; a library stump, which did not change, still is.
+//
+// `stumpTop: true` marks a deployment where, with mode=stump, both stumps take stump_height_mm over
+// the margin's HIGHEST point (before: over its mean height) and cutback_occlusal_mm as how far the
+// finished top stands under the crown's highest point (before: a cutback's only, the reduction it is
+// cut with), and both are built again on the service (rebuild_from). ezai-pipeline 4f08868, on both
+// boxes and Modal since 2026-12-30. The test endpoint it came from ('rtx5090_stumph', ezai2
+// /pipeline/stump-height/, that morning) is gone.
 const BASE_FORMATS = ['stl', 'ply', 'obj'];
 const TRI_FORMATS = [...BASE_FORMATS, 'tri'];
 
@@ -98,6 +105,7 @@ const PIPELINE_TARGETS = {
     // mode=stump and stump_shape since 2026-11-17 09:45 (ezai-pipeline f01a7a7).
     libraryStump: true,
     stumpHeight: true,
+    stumpTop: true,
   },
   // A second ezai-pipeline container on the same box and the same GPU services, for a build
   // that has not been promoted to 8031. Kept apart so trying one can never change what the
@@ -134,6 +142,7 @@ const PIPELINE_TARGETS = {
     // Before that only the test endpoint /pipeline-stump/ had them (see the end of this list).
     libraryStump: true,
     stumpHeight: true,
+    stumpTop: true,
   },
   // The same box and the same proxy as above -- only how the meshes get there differs. The
   // scans go to object storage and the POST carries two URLs instead of 30 MB of body, so
@@ -158,6 +167,7 @@ const PIPELINE_TARGETS = {
     occlusalDetail: true,
     libraryStump: true,
     stumpHeight: true,
+    stumpTop: true,
   },
   // The AI dispatcher's test site (2026-11-06; src/utils/function/DispatcherApi.js): the same
   // production pipelines, reached through ai-dispatcher v2 on the 226 box. 「分派器」 lets it
@@ -181,6 +191,7 @@ const PIPELINE_TARGETS = {
     occlusalDetail: true,
     libraryStump: true,
     stumpHeight: true,
+    stumpTop: true,
   },
   cloud: {
     base: '/api/dispatcher',
@@ -198,6 +209,7 @@ const PIPELINE_TARGETS = {
     occlusalDetail: true,
     libraryStump: true,
     stumpHeight: true,
+    stumpTop: true,
   },
   // There was a no-abutment test endpoint here, 'rtx5090_noabut' (/pipeline-noabut/ on the
   // Chiayi box, 2026-09-21 to 2026-10-07). It came down once that box's production pipeline
@@ -240,32 +252,6 @@ const PIPELINE_TARGETS = {
     libraryStump: true,
     abutmentFinish: true,
     cutbackRound: true,
-  },
-  // TEMPORARY (2026-12-30): the test endpoint for where a stump's top stands (ezai2
-  // /pipeline/stump-height/, ezai-pipeline feature/stump-top; the same proxy and the same
-  // `configuredAs` as the one above). `stumpTop: true` marks it: with mode=stump, both stumps take
-  // stump_height_mm over the margin's HIGHEST point (production: over its mean height) and
-  // cutback_occlusal_mm as how far the finished top stands under the crown's highest point
-  // (production: a cutback's only, the reduction it is cut with), and both are built again there
-  // (rebuild_from). When production has it, flag those targets and remove this one.
-  rtx5090_stumph: {
-    base: '/api/pipeline-rtx5090/stump-height',
-    label: '5090 · 支台齒高度測試',
-    hint: '嘉義 · 高度從 margin 最高點量、資料庫也能從牙冠頂量',
-    remote: true,
-    configuredAs: 'rtx5090',
-    singleArch: true,
-    formats: TRI_FORMATS,
-    noAbutment: true,
-    contralateral: true,
-    crownModels: ['v4', 'v3'],
-    crownDefault: 'v4',
-    occlusalDetail: true,
-    libraryStump: true,
-    abutmentFinish: true,
-    cutbackRound: true,
-    stumpHeight: true,
-    stumpTop: true,
   },
 };
 
