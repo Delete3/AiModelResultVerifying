@@ -1,6 +1,6 @@
 # 牙冠設計 API 串接說明
 
-文件版本：2026-12-30（**兩種支台齒的高度改成同一套量法**：`mode: stump` 的 `stump_height_mm` 從 margin **最高點**量，`cutback_occlusal_mm` 是「做好的頂端在牙冠最高點下多少」，`library` 也收；**有送 `stump_height_mm` 的呼叫端要改**，見「支台齒的高度」與改接清單第 16 項）。之前：2026-12-28（**牙冠兩側直接做到貼著鄰牙**，預設就開，不用改程式；**隔壁那顆也要做牙冠時，每一筆都要送 `all_tooth_numbers`**，帶你的 margin 時也一樣；見「貼鄰牙」和改接清單第 15 項）。之前：2026-12-23（**`cutback` 支台齒可以直接指定高度**：送 `stump_height_mm`；後牙的 `cutback_mm` 不再有作用；尖端修圓的做法改好。見「無支台齒與支台齒」→「支台齒的高度」與改接清單第 14 項）。之前：2026-12-22（**請保管 `job_id`**，回報問題時要靠它，見「保管 `job_id`」和改接清單第 13 項；每筆單會另存一份，只用來查問題）。之前：2026-12-15 下午（**支台齒可以換參數重建、不重跑 AI**：`inputs.rebuild_from`，經分派器約 2 秒，牙冠不變；見「無支台齒與支台齒」→「換支台齒參數重建」與改接清單第 12 項）。之前：2026-12-15（**牙冠預設改成 v4＋咬合面紋路**：不帶 `crown_model` 時，小臼齒、大臼齒用 v4 模型加紋路，其他牙位照舊用 v3；原本的 `heygears` 改名 `v4`（舊名照收），`heygears_v1` 下架。見「牙冠模型」）。之前：2026-12-14（支台齒的植體位置、軸向可以直接用「掃描桿定位」分頁的 `mode: scanbody` 結果，見「無支台齒與支台齒」與改接清單第 11 項。API 本身沒有改）。之前：2026-12-03（支台齒還在依 QC 回饋調整的參數從文件拿掉，請不要送，見「無支台齒與支台齒」；改正 `cutback` 前牙、後牙的預設做法與 `mode=stump` 離對咬的預設；寫清楚 `stump_height_mm` 2026-12-02 起的意思。API 本身沒有改）。之前：2026-12-02 晚上（改寫成以新寫法為主：最前面加「改接清單」、使用流程與範例改用 `mode`、上下顎不用先標、一筆多顆；補上 `auto_orient=false` 兩顎要用同一個旋轉、帶座標的參數也要在轉過的座標，`inputs.scans` 不能和 `margin_pts`、`stump_url` 一起送，一筆多顆時 `all_tooth_numbers` 要自己填。API 本身沒有改）。之前：2026-12-02（支台齒照 QC 修整：齦下深度、尖端圓角、前牙舌側補直、修平順、肩台帶，資料庫支台齒的高度從牙冠定，見「無支台齒與支台齒」；`mode`、一筆多顆、不給齒位由 AI 判、口掃 AI、`auto_orient=false`、指出上下顎檔案放反，兩站都有；margin AI 換新模型，見「更新內容」）。之前：2026-11-18 傍晚（PEEK abut 的外壁下緣也整理成一圈）；2026-11-18 下午（支台齒 `mode=stump`：預設多回牙冠外壁、`outputs` 選要哪些檔、收掃描桿的位置與軸向、送回改過的支台齒重做外壁（`stump_shape=supplied`）、回報外壁厚度；外壁下緣整理成一圈）；2026-11-18 呼叫方式改以 **AI 分派器**為主，直連主機的方式移到最後一節「直連主機（舊方式）」；2026-11-18 補上支台齒 `mode=stump` 與無支台齒的 `stump_shape`；2026-11-17 台中也有 `crown_model=heygears`、`occlusal_detail`；2026-11-11 `crown_model=heygears` 換成新版模型，`occlusal_detail=1` 改上 HeyGears 咬合面紋路，舊版暫時保留為 `heygears_v1`；2026-11-04 貼合鄰牙不再留下折痕、新增 `occlusal_detail`；2026-11-03 新增 `crown_model=heygears`。每次 API 更新的內容，見同一處的「更新內容」（changelog.md）。
+文件版本：2026-12-31（**植體上的後牙牙冠做得夠寬、兩側貼到鄰牙、咬合面夠深**，不用改程式；見「貼鄰牙」→「植體上的後牙」）。之前：2026-12-30（**兩種支台齒的高度改成同一套量法**：`mode: stump` 的 `stump_height_mm` 從 margin **最高點**量，`cutback_occlusal_mm` 是「做好的頂端在牙冠最高點下多少」，`library` 也收；**有送 `stump_height_mm` 的呼叫端要改**，見「支台齒的高度」與改接清單第 16 項）。之前：2026-12-28（**牙冠兩側直接做到貼著鄰牙**，預設就開，不用改程式；**隔壁那顆也要做牙冠時，每一筆都要送 `all_tooth_numbers`**，帶你的 margin 時也一樣；見「貼鄰牙」和改接清單第 15 項）。之前：2026-12-23（**`cutback` 支台齒可以直接指定高度**：送 `stump_height_mm`；後牙的 `cutback_mm` 不再有作用；尖端修圓的做法改好。見「無支台齒與支台齒」→「支台齒的高度」與改接清單第 14 項）。之前：2026-12-22（**請保管 `job_id`**，回報問題時要靠它，見「保管 `job_id`」和改接清單第 13 項；每筆單會另存一份，只用來查問題）。之前：2026-12-15 下午（**支台齒可以換參數重建、不重跑 AI**：`inputs.rebuild_from`，經分派器約 2 秒，牙冠不變；見「無支台齒與支台齒」→「換支台齒參數重建」與改接清單第 12 項）。之前：2026-12-15（**牙冠預設改成 v4＋咬合面紋路**：不帶 `crown_model` 時，小臼齒、大臼齒用 v4 模型加紋路，其他牙位照舊用 v3；原本的 `heygears` 改名 `v4`（舊名照收），`heygears_v1` 下架。見「牙冠模型」）。之前：2026-12-14（支台齒的植體位置、軸向可以直接用「掃描桿定位」分頁的 `mode: scanbody` 結果，見「無支台齒與支台齒」與改接清單第 11 項。API 本身沒有改）。之前：2026-12-03（支台齒還在依 QC 回饋調整的參數從文件拿掉，請不要送，見「無支台齒與支台齒」；改正 `cutback` 前牙、後牙的預設做法與 `mode=stump` 離對咬的預設；寫清楚 `stump_height_mm` 2026-12-02 起的意思。API 本身沒有改）。之前：2026-12-02 晚上（改寫成以新寫法為主：最前面加「改接清單」、使用流程與範例改用 `mode`、上下顎不用先標、一筆多顆；補上 `auto_orient=false` 兩顎要用同一個旋轉、帶座標的參數也要在轉過的座標，`inputs.scans` 不能和 `margin_pts`、`stump_url` 一起送，一筆多顆時 `all_tooth_numbers` 要自己填。API 本身沒有改）。之前：2026-12-02（支台齒照 QC 修整：齦下深度、尖端圓角、前牙舌側補直、修平順、肩台帶，資料庫支台齒的高度從牙冠定，見「無支台齒與支台齒」；`mode`、一筆多顆、不給齒位由 AI 判、口掃 AI、`auto_orient=false`、指出上下顎檔案放反，兩站都有；margin AI 換新模型，見「更新內容」）。之前：2026-11-18 傍晚（PEEK abut 的外壁下緣也整理成一圈）；2026-11-18 下午（支台齒 `mode=stump`：預設多回牙冠外壁、`outputs` 選要哪些檔、收掃描桿的位置與軸向、送回改過的支台齒重做外壁（`stump_shape=supplied`）、回報外壁厚度；外壁下緣整理成一圈）；2026-11-18 呼叫方式改以 **AI 分派器**為主，直連主機的方式移到最後一節「直連主機（舊方式）」；2026-11-18 補上支台齒 `mode=stump` 與無支台齒的 `stump_shape`；2026-11-17 台中也有 `crown_model=heygears`、`occlusal_detail`；2026-11-11 `crown_model=heygears` 換成新版模型，`occlusal_detail=1` 改上 HeyGears 咬合面紋路，舊版暫時保留為 `heygears_v1`；2026-11-04 貼合鄰牙不再留下折痕、新增 `occlusal_detail`；2026-11-03 新增 `crown_model=heygears`。每次 API 更新的內容，見同一處的「更新內容」（changelog.md）。
 
 上傳一組上下顎口掃和要做牙冠的牙位（FDI），服務會自動擺正口掃、預測 margin（也可以用你畫好的 margin）、生成牙冠，最後回傳一個 zip。還沒有支台齒的位置（例如植體）也能做牙冠外壁（`no_abutment`），或做支台齒加上面的牙冠外壁（`mode=stump`），也能送回你們改過的支台齒重做牙冠外壁，見「無支台齒與支台齒」。
 
@@ -150,7 +150,7 @@
 | `mode` | `full`、`margin_only`、`margin_override`、`stump` | `full` | **舊寫法，請改用最上層的 `mode`**（`margin`＝`margin_only`、`crown`＝`full`／帶 margin 時 `margin_override`、`stump`＝`stump`）；兩個都送時要對得上。`full`：預測 margin 再生成牙冠。`margin_only`：只預測 margin，不生成牙冠。`margin_override`：用你給的 `margin_pts`，不跑 margin 模型。`stump`：支台齒和上面的牙冠外壁（`outputs` 選要哪些），見「無支台齒與支台齒」 |
 | `all_tooth_numbers` | 例如 `"14,15"` | 空白（`fdi` 給清單或不給時：這一筆的所有牙位） | 這張單所有要做的牙位（含這一顆），單顆可不送。margin 模型會參考；2026-12-28 起牙冠也會：隔壁那顆也要做時，兩顆牙冠各做到中間（見「貼鄰牙」）。帶你的 margin、`no_abutment`、`stump` 時一樣有作用 |
 | `single_arch` | `true`、`false` | `false` | 只送備牙那一顎（另一顎不要給）。對咬用鄰牙高度的平面代替，咬合面不是照真實咬合做的，每顆都會有一則警告 |
-| `contact_fit` | `true`、`false` | `true` | 牙冠穿進鄰牙的那面牆整平、往回推最多 0.3 mm；margin 上方 1 mm 內（牙齦帶）不動。推完還重疊的留給編修並發警告。`false` 回傳模型原樣 |
+| `contact_fit` | `true`、`false` | `true` | 牙冠穿進鄰牙的那面牆整平、往回推最多 0.3 mm；margin 上方 1 mm 內（牙齦帶）不動。推完還重疊的留給編修並發警告。`false` 回傳模型原樣。植體上的後牙改由 `space_fit` 做接觸面 |
 | `space_fit` | `true`、`false` | `true` | 牙冠兩側做到貼著鄰牙（2026-12-28 起，見「貼鄰牙」）。故意要留縫的位置送 `false` |
 | `contralateral` | `true`、`false` | `false` | 只對前牙（牙位第二碼 1–3）：形狀擬合另一側的同名牙，每顆約多 2 秒。不適用時不套用，原因寫在 `warnings` |
 | `crown_model` | `v4`、`v3`（`heygears`＝`v4` 的舊名，照收） | v4＋咬合面紋路（v4 沒學過的牙位用 v3） | 用哪個牙冠模型，見「牙冠模型」。2026-12-15 以前不帶是 v3 |
@@ -350,7 +350,7 @@
 
 - 結果 zip 裡 `manifest.json` 的 `backends.crown.occlusal_detail` 是 `applied`。`backends.crown.occlusal_detail_info`：
   - v3：`deepest_mm`（最深挖了幾 mm）、`mean_mm`（平均）、`moved`（動了幾個頂點）、`seconds`。
-  - v4：`method` 是 `texture`；`dz_max`、`dz_min`（最多升高、降低幾 mm）、`dz_mean_abs`（平均移動）、`seconds`。
+  - v4：`method` 是 `texture`；`dz_max`、`dz_min`（最多升高、降低幾 mm）、`dz_mean_abs`（平均移動）、`seconds`。植體上的後牙多 `groove`（加深前的溝深，mm）、`groove_gain`（加深幾倍，1 是不用加深），大臼齒還有 `basin`（中間比牙尖低多少，加深前）、`basin_added`（再加深多少）；有修掉小圓突起時多 `cells_missed`。
 - 其他值：`skipped: FDI 13 (premolars and molars only)` 是牙位不適用；`skipped: no template for L4` 是 v4 在下顎第一小臼齒沒有紋路範本；`failed: …` 是處理失敗，回傳模型原本的牙冠，job 仍然成功，`warnings` 會註明。
 
 **v4 紋路的效果**（75 例，73 例有範本；除以技師牙冠的值，1＝和技師一樣；中位數）：
@@ -394,6 +394,23 @@
 - `planes`：有列 `all_tooth_numbers` 的那一側，`found` 是有沒有找到分界，`why` 是找不到的原因。
 
 `space_fit: false` 也和 2026-12-28 以前不完全一樣：牙冠服務同時修了兩個毛病——下緣有一段沒有到 margin（以前每 100 顆約 16 顆），外壁有破洞（約 4 顆）。
+
+### 植體上的後牙（2026-12-31 起）
+
+邊緣線是植體大小的後牙（牙位第二碼 4–7；平均半徑大臼齒不到 4.3 mm、小臼齒不到 3.0 mm）另有一套做法。`no_abutment`、`mode=stump`、直接帶你的 margin 都一樣，**不用多送參數**；其他牙冠不受影響。
+
+- **寬度**：和 27 顆技師做的植體冠比，近遠心寬中位數差 +0.06 mm、頰舌寬 +0.30 mm（以前 −0.67、−0.76）。第一大臼齒有的仍偏窄。
+- **兩側**：越過植體周圍隆起的牙肉去找鄰牙，接觸是一片圓的面，每側約 6 mm²，最深處穿進鄰牙約 0.2 mm（最多 0.26）；要鬆一點由編修磨掉。近遠心的邊緣嵴比鄰牙低時，會抬到差不多高。
+- **咬合面**：溝太淺時加深到 0.33 mm（小臼齒 0.26；最多加深一倍），大臼齒中間比牙尖低不到 0.7 mm 時挖到 0.7；離支台齒太近時少挖。送 `occlusal_detail=0` 時不加深。
+- **下段**比以前寬，會多壓到一點牙肉。螺絲孔照舊由你們自己挖。
+- **要用 v4**（後牙預設就是）：指定 `crown_model=v3` 時兩側照樣貼到，但不會變寬、加深。
+- 送 `space_fit: false` 時只加深咬合面，寬度和兩側照舊。
+
+`manifest.json` 裡：
+
+- `backends.crown.neighbours` 結尾有 `, over an implant's line`＝這顆用了這套做法。
+- `contact_fit.result` 是 `left_to_space_fit`：接觸面已經由 `space_fit` 做好，不再跑 `contact_fit`。
+- `space_fit.contacts` 的每一側（`mesial`、`distal`）：`area_mm2`（接觸面積）、`deep_mm`（接觸面最深處穿進鄰牙多少）、`ridge_under_mm`（邊緣嵴比鄰牙低多少，抬之前）、`ridge_raised_mm`（抬高多少）。
 
 ## 無支台齒與支台齒
 
@@ -559,7 +576,7 @@
 - `backends.crown.occlusal_detail`、`occlusal_detail_info`：只有帶了 `occlusal_detail` 才有；有沒有補、補了多少（見「咬合面細節」）。
 - `backends.crown.antagonist_relief`：大於 0 表示備牙的咬合空間不夠，服務把對咬往外移了這麼多 mm 才做得出牙冠，`warnings` 也會說明；這種牙冠的咬合要另外處理。
 - `backends.crown.antagonist`：單顎時用的對咬替身。
-- `contact_fit`：和鄰牙的重疊處理前後的數字。
+- `contact_fit`：和鄰牙的重疊處理前後的數字；植體上的後牙是 `left_to_space_fit`，看 `space_fit.contacts`。
 - `space_fit`：兩側有沒有做到貼著鄰牙、離多遠，見「貼鄰牙」。
 - `stump`、`no_abutment`：支台齒的紀錄；`stump.final`（做好的高度）、`stump.height_asked`／`stump.occlusal_asked`（有指定高度時），見「支台齒的高度」；`stump.fit`（外壁厚度、下緣離 margin 多遠）、`stump.crown_rim`、`no_abutment.crown_rim`（下緣整理），見「無支台齒與支台齒」。
 - `request`：收到哪些參數（`sent`）、每個選項實際用的值，含預設（`applied`）、這個 `mode` 下沒有作用的參數（`no_effect`）。
